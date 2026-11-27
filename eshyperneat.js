@@ -13,9 +13,11 @@ export const METHODS = {
     initDepth: 2, maxDepth: 3, varThr: 0.03, bandThr: 0.2, iter: 1, wScale: 3, direct: true, maxHidden: 120 },
   // PPO (ppo.js): hidden = neurons per layer (2 layers), steps = frames played per update, batch = minibatch size,
   // gamma = how far ahead it cares, lambda = advantage smoothing, clip = how far one update may move the policy.
+  // CMA-ES (cmaes.js): evolves the weights of a fixed net. pop 0 = the standard size for the net (4 + 3 ln n).
+  cma: { name: 'CMA-ES', hidden: 8, pop: 0, sigma0: 0.5, episodes: 3, newLevelsEvery: 10 },
   ppo: { name: 'PPO', hidden: 16, lr: 0.001, steps: 2048, epochs: 10, batch: 64, gamma: 0.99, lambda: 0.95, clip: 0.2, entCoef: 0, logStd0: 0 },
 };
-export const settingsFor = method => ({ ...(method === 'ppo' ? {} : COMMON), ...METHODS[method], method }); // PPO has no population
+export const settingsFor = method => ({ ...(method === 'neat' || method === 'es' ? COMMON : {}), ...METHODS[method], method });
 
 const rnd = Math.random, ri = n => Math.floor(rnd() * n);
 const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(6.283185 * rnd());
@@ -342,6 +344,27 @@ export function neatNet(g, nIn, nOut) {
   groups.push([ni + hid.length, pos.length]);
   return new Net({ n: pos.length, nIn, nOut, edges, groups, pos, nHid: hid.length });
 }
+
+/** A fixed, fully connected net (PPO, CMA-ES) as a drawable brain. Weights are packed per layer:
+ *  [w(out 0, in 0..), w(out 1, in 0..), ..., biases]. linearOut: outputs are clipped instead of tanh. */
+export function mlpNet(sizes, p, linearOut = false) {
+  const nI = sizes[0], ni = nI + 1, L = sizes.length - 1, pos = [], edges = [], groups = [];
+  const spread = (k, K, m) => (K === 1 ? 0 : -m + 2 * m * k / (K - 1));
+  for (let i = 0; i < ni; i++) pos.push([spread(i, ni, 1), -1]);
+  let off = 0, from = 0;
+  for (let l = 0; l < L; l++) {
+    const sI = sizes[l], sO = sizes[l + 1], to = pos.length;
+    for (let o = 0; o < sO; o++) pos.push([spread(o, sO, l === L - 1 ? 1 : 0.85), l === L - 1 ? 1 : -0.35 + 0.7 * l / Math.max(1, L - 2)]);
+    for (let o = 0; o < sO; o++) {
+      for (let i = 0; i < sI; i++) edges.push([from + i, to + o, p[off + o * sI + i]]);
+      edges.push([nI, to + o, p[off + sO * sI + o]]); // bias neuron
+    }
+    groups.push([to, to + sO]);
+    off += sO * (sI + 1); from = to;
+  }
+  return new Net({ n: pos.length, nIn: nI, nOut: sizes[L], edges, groups, pos, nHid: pos.length - ni - sizes[L], linearOut });
+}
+export const mlpSize = sizes => sizes.slice(1).reduce((t, s, l) => t + s * (sizes[l] + 1), 0);
 
 /** Genome -> brain, by method. */
 export function makeNet(g, nIn, nOut, P) {

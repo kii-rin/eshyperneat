@@ -65,6 +65,7 @@ details[open]>summary{margin-bottom:10px}
 .msg{font-size:12.5px;color:var(--ink-dim);min-height:1.2em}
 .filebtn{background:var(--panel-2);border:1px solid var(--line);border-radius:8px;cursor:pointer;font-size:13px;padding:5px 10px}
 .filebtn:hover{border-color:var(--accent)}
+select.mini{padding:3px 6px;font-size:12px;margin-left:auto}
 footer{color:var(--ink-dim);font-size:12.5px;text-align:center}
 footer code{font:12px var(--mono);color:var(--ink)}
 </style>
@@ -74,12 +75,12 @@ footer code{font:12px var(--mono);color:var(--ink)}
 <header>
   <div>
     <h1>ES-HyperNEAT <small>lite</small></h1>
-    <p>Trains brains right in your browser with NEAT, ES-HyperNEAT or PPO. Nothing to install.</p>
+    <p>Trains brains right in your browser with NEAT, ES-HyperNEAT, PPO or CMA-ES. Nothing to install.</p>
   </div>
   <div class="bar">
     <select id="envSel" aria-label="Environment"></select>
-    <select id="methodSel" aria-label="Method" title="NEAT evolves the brain directly. ES-HyperNEAT evolves a pattern that grows the brain; best for many inputs laid out in space. PPO is reinforcement learning: one brain learns from trial and error.">
-      <option value="neat">NEAT</option><option value="es">ES-HyperNEAT</option><option value="ppo">PPO</option>
+    <select id="methodSel" aria-label="Method" title="NEAT evolves the brain directly. ES-HyperNEAT evolves a pattern that grows the brain; best for many inputs laid out in space. PPO is reinforcement learning: one brain learns from trial and error. CMA-ES evolves the weights of a fixed network. All trains every method side by side.">
+      <option value="neat">NEAT</option><option value="es">ES-HyperNEAT</option><option value="ppo">PPO</option><option value="cma">CMA-ES</option><option value="all">All (compare)</option>
     </select>
     <button id="trainBtn" class="primary">Train</button>
     <button id="resetBtn" title="Start a fresh run">New</button>
@@ -100,7 +101,7 @@ footer code{font:12px var(--mono);color:var(--ink)}
     <div class="who" id="who"></div>
   </div>
   <div class="panel">
-    <div class="panel-head"><h2 id="brainTitle">Brain of the best</h2><span class="note" id="brainInfo"></span></div>
+    <div class="panel-head"><h2 id="brainTitle">Brain of the best</h2><select id="brainSel" class="mini" aria-label="Whose brain" hidden></select><span class="note" id="brainInfo"></span></div>
     <canvas id="brainCv"></canvas>
   </div>
 </section>
@@ -115,7 +116,7 @@ footer code{font:12px var(--mono);color:var(--ink)}
 
 <section class="panel">
   <div class="panel-head"><h2 id="chartTitle">Fitness per generation</h2>
-    <div class="legend"><span><i style="background:var(--accent)"></i><span id="bestLabel">best of the generation</span></span><span><i style="background:var(--warn)"></i><span id="avgLabel">average of all</span></span></div>
+    <div class="legend" id="chartLegend"><span><i style="background:var(--accent)"></i><span id="bestLabel">best of the generation</span></span><span><i style="background:var(--warn)"></i><span id="avgLabel">average of all</span></span></div>
   </div>
   <canvas id="chartCv"></canvas>
 </section>
@@ -139,19 +140,21 @@ footer code{font:12px var(--mono);color:var(--ink)}
   <div class="bar"><button class="small primary" id="applyBtn">Apply &amp; reset</button><button class="small" id="defaultsBtn">Back to defaults</button></div>
 </details>
 
-<footer>NEAT evolves the brain directly. ES-HyperNEAT evolves a pattern (CPPN) that decides where neurons go and how they link. PPO trains one network by trial and error.
+<footer>NEAT evolves the brain directly. ES-HyperNEAT evolves a pattern (CPPN) that decides where neurons go and how they link. PPO trains one network by trial and error. CMA-ES evolves a fixed network's weights.
   Add games in <code>envs/</code>.</footer>
 </main>
 
 <script type="module">
 import envs from './envs/index.js';
-import { Net, settingsFor } from './eshyperneat.js';
+import { Net, settingsFor, METHODS } from './eshyperneat.js';
 
 const $ = id => document.getElementById(id);
 const BG = '#070c26', W_SCALE = 3;
 const S = { envId: Object.keys(envs)[0], method: Object.values(envs)[0].method || 'neat', P: null, custom: {}, running: false, gen: 0, hist: [], lineup: null, pending: null,
   bestFit: -Infinity, bestScore: 0, speed: 1, show: 1, runners: [], worker: null, times: [] };
 const COLORS = ['#f5a83c', '#6fc3ff', '#ff7aa2', '#5fe0a0'], PLACE = ['1st', '2nd', '3rd', '4th'];
+const ALL = ['neat', 'es', 'ppo', 'cma']; // order = colour in All mode
+const mName = m => METHODS[m].name;
 
 for (const [id, e] of Object.entries(envs)) $('envSel').add(new Option(e.name, id));
 
@@ -163,8 +166,11 @@ function fit(cv, aspect) {
 }
 
 /* ---------------- training (web worker) ---------------- */
+function stopAll() { for (const t of S.all || []) t.worker.terminate(); S.all = null; }
 function reset(save) {
   if (S.worker) S.worker.terminate();
+  S.worker = null; stopAll();
+  if (S.method === 'all') return resetAll();
   S.worker = new Worker('./worker.js', { type: 'module' });
   S.worker.onmessage = onWorker;
   S.worker.onerror = e => { $('gameInfo').textContent = 'worker error: ' + (e.message || 'see console'); };
@@ -173,17 +179,21 @@ function reset(save) {
   S.runId = save ? save.id : 'run' + Date.now(); S.saved = !!save;
   $('methodSel').value = S.method; fillSettings();
   Object.assign(S, { running: false, gen: 0, hist: [], lineup: null, pending: null, bestFit: -Infinity, bestScore: 0, times: [] });
-  brain.net = null;
+  brain.net = null; brain.runner = null;
   const env = envs[S.envId];
   $('tScoreName').textContent = 'Best ' + (env.scoreName || 'score');
   for (const id of ['tBest', 'tMean', 'tScore', 'tSpecies']) $(id).textContent = '–';
   $('tGen').textContent = '0'; $('brainInfo').textContent = ''; $('gameInfo').textContent = 'press Train';
   $('trainBtn').textContent = 'Train'; $('prog').style.width = '0';
   $('log').textContent = settingsFor(S.method).name + '. Press Train. Each generation prints a report here, like neat-python.'; logStarted = false;
-  const ppo = S.method === 'ppo'; // PPO: one learner, no generations or population
-  $('avgLabel').textContent = ppo ? 'average of last 100 episodes' : 'average of all ' + S.P.pop;
+  const ppo = S.method === 'ppo', cma = S.method === 'cma'; // PPO: one learner, no generations or population
+  [['tBest', 'Best ever'], ['tMean', 'Average now'], ['tScore', 'Best ' + (env.scoreName || 'score')], ['tSpecies', '']].forEach(([id, l]) => {
+    if (l) $(id).previousElementSibling.textContent = l; $(id).style.color = ''; });
+  $('brainSel').hidden = true;
+  $('chartLegend').innerHTML = '<span><i style="background:var(--accent)"></i><span id="bestLabel"></span></span><span><i style="background:var(--warn)"></i><span id="avgLabel"></span></span>';
+  $('avgLabel').textContent = ppo ? 'average of last 100 episodes' : cma ? 'average of the population' : 'average of all ' + S.P.pop;
   $('bestLabel').textContent = ppo ? 'best of last 100 episodes' : 'best of the generation';
-  $('tGenName').textContent = ppo ? 'Update' : 'Generation'; $('tSpeciesName').textContent = ppo ? 'Frames played' : 'Species';
+  $('tGenName').textContent = ppo ? 'Update' : 'Generation'; $('tSpeciesName').textContent = ppo ? 'Frames played' : cma ? 'Step size σ' : 'Species';
   $('playTitle').textContent = ppo ? 'Agent playing' : 'Winners playing';
   $('brainTitle').textContent = ppo ? 'Policy network' : 'Brain of the best';
   $('chartTitle').textContent = ppo ? 'Reward per update' : 'Fitness per generation';
@@ -191,6 +201,46 @@ function reset(save) {
   if (save) restore(save);
   newRound(); listSaves();
 }
+/* ---------------- All: every method trains in its own worker ---------------- */
+function resetAll() {
+  const env = envs[S.envId];
+  S.all = ALL.map((method, i) => {
+    const t = { method, i, P: { ...settingsFor(method), ...(S.custom[method] || {}) }, worker: new Worker('./worker.js', { type: 'module' }),
+      champ: null, best: -Infinity, score: 0, secs: 0, hist: [], gen: 0 };
+    t.worker.onmessage = e => onAll(t, e.data);
+    t.worker.postMessage({ cmd: 'reset', env: S.envId, P: t.P });
+    return t;
+  });
+  Object.assign(S, { running: false, lineup: null, pending: null, P: {}, runId: null, saved: false, times: [] });
+  brain.net = null; brain.runner = null; $('methodSel').value = 'all'; fillSettings();
+  $('tGenName').textContent = 'Training time'; $('tGen').textContent = '0s';
+  [['tBest', 0], ['tMean', 1], ['tScore', 2], ['tSpecies', 3]].forEach(([id, i]) => {
+    $(id).textContent = '–'; $(id).previousElementSibling.textContent = mName(ALL[i]) + ' best'; $(id).style.color = COLORS[i];
+  });
+  $('playTitle').textContent = 'All methods playing'; $('brainTitle').textContent = 'Brain of';
+  $('chartTitle').textContent = 'Best score vs training time';
+  $('bestLabel').parentElement.parentElement.innerHTML = ALL.map((m, i) => `<span><i style="background:${COLORS[i]}"></i>${mName(m)}</span>`).join('');
+  $('showSel').hidden = true; $('brainSel').hidden = false;
+  $('brainSel').innerHTML = ALL.map(m => `<option value="${m}">${mName(m)}</option>`).join('');
+  $('brainInfo').textContent = ''; $('gameInfo').textContent = 'press Train';
+  $('trainBtn').textContent = 'Train'; $('prog').style.width = '0';
+  $('log').textContent = 'All four methods train at the same time, each in its own thread, on the same game. Press Train.'; logStarted = false;
+  newRound(); drawChart();
+}
+function onAll(t, m) {
+  if (m.type !== 'gen') return;
+  t.gen = m.gen + 1; t.secs += m.time; t.best = Math.max(t.best, m.best); t.score = Math.max(t.score, m.score);
+  t.hist.push([t.secs, t.best]); t.next = m.top[0];
+  if (!S.lineup) { S.lineup = { all: true }; newRound(); }
+  const secs = Math.max(...S.all.map(x => x.secs));
+  $('tGen').textContent = secs < 90 ? secs.toFixed(0) + 's' : (secs / 60).toFixed(1) + 'm';
+  $(['tBest', 'tMean', 'tScore', 'tSpecies'][t.i]).textContent = t.best.toFixed(1);
+  const unit = t.method === 'ppo' ? 'update' : 'gen';
+  appendLog([`[${mName(t.method).padEnd(12)}] ${unit} ${String(m.gen).padStart(4)}  best ${m.best.toFixed(1).padStart(6)}  avg ${m.mean.toFixed(1).padStart(6)}  ${env().scoreName || 'score'} ${m.score}  (${m.time.toFixed(2)}s)`]);
+  drawChart();
+}
+const env = () => envs[S.envId];
+
 function onWorker(e) {
   const m = e.data;
   if (m.type === 'state') { store(m); return; }
@@ -202,13 +252,13 @@ function onWorker(e) {
   if (!S.lineup) newRound();
   $('tGen').textContent = S.gen; $('tBest').textContent = S.bestFit.toFixed(1); $('tMean').textContent = m.mean.toFixed(1);
   roundInfo();
-  $('tScore').textContent = S.bestScore; $('tSpecies').textContent = m.ppo ? m.ppo.total_timesteps.toLocaleString() : m.species.length;
+  $('tScore').textContent = S.bestScore; $('tSpecies').textContent = m.ppo ? m.ppo.total_timesteps.toLocaleString() : m.cma ? m.cma.sigma.toFixed(3) : m.species.length;
   drawChart(); log(m);
   if (S.saved && S.gen % 10 === 0) S.worker.postMessage({ cmd: 'save', auto: true }); // keep this run's slot fresh
 }
 $('trainBtn').onclick = () => {
   S.running = !S.running;
-  S.worker.postMessage({ cmd: S.running ? 'start' : 'pause' });
+  for (const w of S.all ? S.all.map(t => t.worker) : [S.worker]) w.postMessage({ cmd: S.running ? 'start' : 'pause' });
   $('trainBtn').textContent = S.running ? 'Pause' : 'Train';
 };
 $('resetBtn').onclick = () => reset();
@@ -226,6 +276,7 @@ function writeSaves(list) {
 }
 const setSaveMsg = t => { $('saveMsg').textContent = t; };
 $('saveBtn').onclick = () => {
+  if (S.all) { setSaveMsg('Save works with one method at a time. Pick a method to save its run.'); return; }
   if (!readSaves().some(x => x.id === S.runId) && readSaves().length >= MAX_SAVES) { setSaveMsg(`The folder holds ${MAX_SAVES} saves. Delete one first.`); return; }
   S.worker.postMessage({ cmd: 'save' });
 };
@@ -291,16 +342,19 @@ const LABELS = { pop: 'Population', episodes: 'Runs per brain', newLevelsEvery: 
   initDepth: 'Quadtree min depth', maxDepth: 'Quadtree max depth', varThr: 'Variance threshold', bandThr: 'Band threshold',
   iter: 'Hidden search passes', wScale: 'Weight scale', maxHidden: 'Max hidden neurons',
   hidden: 'Neurons per layer (2 layers)', lr: 'Learning rate', steps: 'Frames per update', epochs: 'Epochs per update', batch: 'Minibatch size',
-  gamma: 'Gamma (how far ahead)', lambda: 'GAE lambda', clip: 'Clip range', entCoef: 'Entropy bonus', logStd0: 'Starting log std' };
+  gamma: 'Gamma (how far ahead)', lambda: 'GAE lambda', clip: 'Clip range', entCoef: 'Entropy bonus', logStd0: 'Starting log std',
+  sigma0: 'Starting step size (sigma)' };
 function fillSettings() {
+  if (S.all) { $('setFields').innerHTML = '<p class="help">All uses each method\'s own settings. Pick one method to change them.</p>'; return; }
   $('setFields').innerHTML = Object.keys(LABELS).filter(k => k in S.P).map(k =>
     `<label class="field">${LABELS[k]}<input type="number" step="any" data-k="${k}" value="${S.P[k]}"></label>`).join('');
 }
 $('applyBtn').onclick = () => {
   const c = {};
   for (const el of $('setFields').querySelectorAll('input')) if (el.value !== '' && isFinite(+el.value)) c[el.dataset.k] = +el.value;
+  const rawPop = c.pop;
   for (const k of ['pop', 'episodes', 'newLevelsEvery', 'stag', 'initDepth', 'maxDepth', 'iter', 'maxHidden', 'hidden', 'steps', 'epochs', 'batch']) if (k in c) c[k] = Math.max(1, Math.round(c[k]));
-  if ('pop' in c) c.pop = Math.max(10, c.pop);
+  if ('pop' in c) c.pop = S.method === 'cma' && rawPop === 0 ? 0 : Math.max(10, c.pop); // CMA-ES: 0 = standard size
   S.custom[S.method] = c; reset();
 };
 $('defaultsBtn').onclick = () => { delete S.custom[S.method]; reset(); };
@@ -320,6 +374,12 @@ function sb3(m) { // the table Stable-Baselines3 prints for PPO
 function log(m) {
   S.times.push(m.time);
   if (m.ppo) return appendLog(sb3(m));
+  if (m.cma) { // like pycma's progress lines
+    const q = m.cma, e = v => v.toExponential(1), el = S.times.reduce((t, x) => t + x, 0);
+    const row = `${pad(m.gen + 1, 6)} ${pad(q.fevals, 7)} ${pad(m.best.toFixed(3), 10)} ${pad(m.mean.toFixed(3), 10)} ${pad(e(q.axisRatio), 8)} ${pad(e(q.sigma), 8)} ${pad(e(q.minStd), 8)} ${pad(e(q.maxStd), 8)} ${pad(Math.floor(el / 60) + ':' + (el % 60).toFixed(1).padStart(4, '0'), 7)}`;
+    return appendLog(m.gen % 20 === 0 ? [(m.gen ? '' : `(${Math.floor(m.pop / 2)}_w,${m.pop})-aCMA-ES in dimension ${q.n} (a ${env().inputs.length}-${S.P.hidden}-${S.P.hidden}-${env().outputs.length} net)\n`) +
+      'Iterat  #Fevals   best fit    avg fit  axis ratio  sigma  min std  max std  t[m:s]', row] : [row]);
+  }
   const recent = S.times.slice(-10), avg = recent.reduce((t, x) => t + x, 0) / recent.length;
   const b = m.top[0], champ = m.species.find(s => s.champ) || {};
   const L = [`\n ****** Running generation ${m.gen} ****** \n`,
@@ -349,19 +409,26 @@ $('clearLog').onclick = () => { $('log').textContent = ''; logStarted = true; };
 function newRound() {
   if (S.pending) { S.lineup = S.pending; S.pending = null; }
   const env = envs[S.envId], seed = (Math.random() * 1e9) | 0;
-  const players = S.lineup ? S.lineup.players.slice(0, S.show) : [null];
-  S.runners = players.map((p, i) => {
+  if (S.all) for (const t of S.all) if (t.next) { t.champ = t.next; t.next = null; } // All: each method's newest best
+  const players = S.all ? S.all.filter(t => t.champ).map(t => ({ net: t.champ.net, fit: t.champ.fit, color: t.i, label: mName(t.method) + ' · fit', method: t.method }))
+    : S.lineup ? S.lineup.players.slice(0, S.show).map((p, i) => ({ ...p, color: i, label: S.method === 'ppo' ? 'policy · avg reward' : PLACE[i] + ' · fit' })) : [];
+  S.runners = (players.length ? players : [null]).map(p => { // every player gets the same level
     const game = new env.Game(seed), net = p && new Net(p.net);
-    return { game, net, fit: p && p.fit, obs: game.reset(), alive: !!p, color: i };
+    return { game, net, fit: p && p.fit, obs: game.reset(), alive: !!p, color: p ? p.color : 0, label: p && p.label, method: p && p.method };
   });
-  if (!S.lineup) return;
-  const top = S.runners[0];
-  setBrain(top.net, env);
-  $('brainInfo').textContent = top.net.nHid + ' hidden · ' + top.net.edges.length + ' links';
-  roundInfo();
+  if (!players.length) return;
+  pickBrain(); roundInfo();
 }
+function pickBrain() {
+  const r = S.runners.find(x => x.net && x.method === $('brainSel').value) || S.runners[0];
+  if (!r || !r.net) return;
+  brain.runner = r; setBrain(r.net, envs[S.envId]);
+  $('brainInfo').textContent = r.net.nHid + ' hidden · ' + r.net.edges.length + ' links';
+}
+$('brainSel').onchange = pickBrain;
 function roundInfo() { // which generation is on screen, and whether a newer one is waiting
   if (!S.lineup) return;
+  if (S.all) { $('gameInfo').textContent = "each method's current best"; return; }
   const unit = S.method === 'ppo' ? 'update ' : 'gen ', wait = S.pending && S.pending.gen !== S.lineup.gen ? ' · ' + unit + S.pending.gen + ' up next' : '';
   $('gameInfo').textContent = unit + S.lineup.gen + (S.method === 'ppo' ? '' : ' top ' + S.show) + wait;
 }
@@ -378,7 +445,7 @@ function frame() {
       }
       if (!R.some(r => r.alive)) { idle = 40; break; } // short pause on the last frame
     }
-    brain.val = R[0].net.val;
+    if (brain.runner && brain.runner.net) brain.val = brain.runner.net.val;
   }
   ctx.save(); ctx.scale(w / env.width, w / env.width);
   const lead = R.find(r => r.alive) || R[0]; // its world (pipes, score) is everyone's world
@@ -390,10 +457,10 @@ function frame() {
   if (!S.lineup) {
     ctx.fillStyle = 'rgba(6,10,30,.55)'; ctx.fillRect(0, 0, env.width, env.height);
     ctx.fillStyle = '#dcebff'; ctx.font = '600 20px "Chakra Petch",sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText(S.running ? 'First generation is training…' : 'Press Train to start evolving', env.width / 2, env.height / 2); ctx.textAlign = 'left';
+    ctx.fillText(S.running ? 'First round is training…' : 'Press Train to start', env.width / 2, env.height / 2); ctx.textAlign = 'left';
   }
   ctx.restore();
-  const who = S.lineup ? R.map(r => `<span class="${r.alive ? '' : 'dead'}"><i style="background:${COLORS[r.color]}"></i>${S.method === 'ppo' ? 'policy · avg reward' : PLACE[r.color] + ' · fit'} ${r.fit.toFixed(0)} · ${r.game.score} ${env.scoreName || ""}</span>`).join('') : '';
+  const who = S.lineup ? R.map(r => `<span class="${r.alive ? '' : 'dead'}"><i style="background:${COLORS[r.color]}"></i>${r.label} ${r.fit.toFixed(0)} · ${r.game.score} ${env.scoreName || ""}</span>`).join('') : '';
   if ($('who').innerHTML !== who) $('who').innerHTML = who;
   drawBrain();
   requestAnimationFrame(frame);
@@ -457,10 +524,25 @@ function drawBrain() {
 }
 
 /* ---------------- fitness chart ---------------- */
+function drawAllChart(ctx, w, h, pl, pr, pt, pb) { // best-so-far of every method against training seconds
+  const T = S.all.filter(t => t.hist.length);
+  if (!T.length) { ctx.textAlign = 'center'; ctx.fillText('Curves appear once the methods report.', w / 2, h / 2); ctx.textAlign = 'left'; return; }
+  const tMax = Math.max(1, ...T.map(t => t.hist.at(-1)[0])), hi = Math.max(1, ...T.map(t => t.best)), lo = Math.min(0, ...T.map(t => t.hist[0][1]));
+  const X = v => pl + v / tMax * (w - pl - pr), Y = v => pt + (1 - (v - lo) / (hi - lo)) * (h - pt - pb);
+  ctx.strokeStyle = '#1d2a5e'; ctx.lineWidth = 1; ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
+  for (let k = 0; k <= 3; k++) { const v = lo + (hi - lo) * k / 3, y = Y(v); ctx.beginPath(); ctx.moveTo(pl, y); ctx.lineTo(w - pr, y); ctx.stroke(); ctx.fillText(v.toFixed(0), pl - 6, y); }
+  ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic'; ctx.fillText(tMax.toFixed(0) + ' s', w - pr, h - 5); ctx.textAlign = 'left';
+  for (const t of T) {
+    ctx.strokeStyle = COLORS[t.i]; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(X(0), Y(t.hist[0][1]));
+    for (const [x, y] of t.hist) ctx.lineTo(X(x), Y(y));
+    ctx.stroke();
+  }
+}
 function drawChart() {
   const { ctx, w, h } = fit($('chartCv'), 4.2), H = S.hist, pl = 44, pr = 10, pt = 10, pb = 20;
   ctx.fillStyle = BG; ctx.fillRect(0, 0, w, h);
   ctx.font = '11px "IBM Plex Mono",monospace'; ctx.fillStyle = '#8ea3d6';
+  if (S.all) return drawAllChart(ctx, w, h, pl, pr, pt, pb);
   if (H.length < 2) { ctx.textAlign = 'center'; ctx.fillText('The curve starts after two generations.', w / 2, h / 2); ctx.textAlign = 'left'; return; }
   let lo = Math.min(0, ...H.map(r => r[1])), hi = Math.max(...H.map(r => r[0])); if (hi - lo < 1e-9) hi = lo + 1;
   const X = i => pl + i / (H.length - 1) * (w - pl - pr), Y = v => pt + (1 - (v - lo) / (hi - lo)) * (h - pt - pb);

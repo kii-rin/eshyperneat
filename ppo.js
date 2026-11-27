@@ -1,6 +1,6 @@
 // PPO (Proximal Policy Optimization) in plain JavaScript: a small actor-critic network, hand-written backprop, Adam.
 // The actor outputs the mean of a Gaussian per game output (std is learned); the critic estimates future reward.
-import { Net } from './eshyperneat.js';
+import { mlpNet } from './eshyperneat.js';
 
 // Settings and their defaults: METHODS.ppo in eshyperneat.js.
 
@@ -173,24 +173,7 @@ export class PPO {
   }
 
   /** The actor as a drawable, runnable brain (it plays with the mean action, no noise). */
-  brain() {
-    const A = this.actor, [nI, h1, h2, nO] = A.sizes, ni = nI + 1, pos = [], edges = [];
-    const spread = (k, K, m) => (K === 1 ? 0 : -m + 2 * m * k / (K - 1));
-    for (let i = 0; i < ni; i++) pos.push([spread(i, ni, 1), -1]);
-    for (let k = 0; k < h1; k++) pos.push([spread(k, h1, 0.85), -0.35]);
-    for (let k = 0; k < h2; k++) pos.push([spread(k, h2, 0.85), 0.35]);
-    for (let o = 0; o < nO; o++) pos.push([spread(o, nO, 1), 1]);
-    const layerStart = [0, ni, ni + h1, ni + h1 + h2];
-    for (let l = 0; l < 3; l++) {
-      const sI = A.sizes[l], sO = A.sizes[l + 1], o0 = A.off[l], from = l === 0 ? 0 : layerStart[l], to = layerStart[l + 1];
-      for (let o = 0; o < sO; o++) {
-        for (let i = 0; i < sI; i++) edges.push([from + i, to + o, A.p[o0 + o * sI + i]]);
-        edges.push([nI, to + o, A.p[o0 + sO * sI + o]]); // bias neuron
-      }
-    }
-    return new Net({ n: pos.length, nIn: nI, nOut: nO, edges, groups: [[ni, ni + h1], [ni + h1, ni + h1 + h2], [ni + h1 + h2, pos.length]],
-      pos, nHid: h1 + h2, linearOut: true });
-  }
+  brain() { return mlpNet(this.actor.sizes, this.actor.p, true); }
 
   toJSON() {
     const a = x => Array.from(x);

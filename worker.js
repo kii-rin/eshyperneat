@@ -1,6 +1,9 @@
 // Runs evolution in the background so the page stays smooth.
 import { Neat, makeNet, settingsFor } from './eshyperneat.js';
 import { PPO } from './ppo.js';
+import { CMAES } from './cmaes.js';
+
+const SOLO = { ppo: PPO, cma: CMAES }; // trainers with their own next() step
 import envs from './envs/index.js';
 
 let neat = null, env = null, P = null, running = false, busy = false;
@@ -58,8 +61,8 @@ async function loop() {
   busy = true;
   while (running) {
     const t0 = performance.now(), n = neat, progress = async f => { postMessage({ type: 'progress', f }); await tick(); };
-    if (n instanceof PPO) { // one PPO update per report
-      const res = await n.next(progress);
+    if (n instanceof PPO || n instanceof CMAES) { // one update / generation per report
+      const res = await n.next(progress, playEpisode);
       if (n === neat) postMessage({ type: 'gen', ...res, time: (performance.now() - t0) / 1000 });
     } else {
       const res = await generation(n, env, P, progress);
@@ -75,9 +78,9 @@ async function loop() {
 if (typeof self !== 'undefined' && typeof WorkerGlobalScope !== 'undefined') {
   self.onmessage = e => {
     const m = e.data;
-    if (m.cmd === 'reset') { running = false; env = envs[m.env]; P = { ...settingsFor(m.P.method), ...m.P }; neat = P.method === 'ppo' ? new PPO(P, env) : newNeat(P, env); }
+    if (m.cmd === 'reset') { running = false; env = envs[m.env]; P = { ...settingsFor(m.P.method), ...m.P }; neat = SOLO[P.method] ? new SOLO[P.method](P, env) : newNeat(P, env); }
     if (m.cmd === 'load') { running = false; env = envs[m.save.env]; P = { ...settingsFor(m.save.P.method), ...m.save.P }; const d = m.save.state || m.save.neat;
-      neat = P.method === 'ppo' ? PPO.fromJSON(d, P, env) : Neat.fromJSON(d, P); }
+      neat = SOLO[P.method] ? SOLO[P.method].fromJSON(d, P, env) : Neat.fromJSON(d, P); }
     if (m.cmd === 'save') postMessage({ type: 'state', state: neat.toJSON(), P, auto: m.auto });
     if (m.cmd === 'start') { running = true; loop(); }
     if (m.cmd === 'pause') running = false;

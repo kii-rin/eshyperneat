@@ -7,6 +7,10 @@ Evolves neural-network brains right in the browser. Pick the method per run:
   and how they link. Best when there are many inputs laid out in space (sensor arcs, grids, symmetric bodies).
 - **PPO**: reinforcement learning. One actor-critic network (2 hidden layers) learns by trial and error, with
   hand-written backprop and Adam. Its log follows Stable-Baselines3.
+- **CMA-ES**: evolves the weights of a fixed network (4-8-8-1), learning which weights to change together.
+  Strong on small networks; its log follows pycma.
+- **All (compare)**: trains every method at once, each in its own thread, and plots their best score
+  against training time. Each method's current best flies the same level in its own colour.
 
 Each method has tested defaults; the Settings panel at the bottom lets you change them.
 Saves (one slot per run, kept in your browser, auto-updated every 10 generations) let you resume later;
@@ -23,6 +27,7 @@ Run it locally with any static server:
 ## Files
 
 - `eshyperneat.js`: NEAT, the quadtree substrate search for ES-HyperNEAT, settings for both, and the brain (`Net`).
+- `cmaes.js`: CMA-ES (Hansen's standard settings, Jacobi eigen-decomposition).
 - `ppo.js`: PPO (actor-critic network, GAE, clipped objective, Adam).
 - `worker.js`: runs training in a Web Worker so the page stays smooth. Levels (pipe layouts) change every `newLevelsEvery` generations.
 - `index.html`: the page: champion replay, live brain, stats, fitness curve.
