@@ -84,7 +84,7 @@ class Game {
 }
 
 const BIRD_COLORS = [['#ffe7a8', '#f5a83c', '#e8892a'], ['#d6f1ff', '#6fc3ff', '#3a8fd6'],
-  ['#ffd9e5', '#ff7aa2', '#d9507c'], ['#d9ffe6', '#5fe0a0', '#2fae73'], ['#efe2ff', '#b48cff', '#8a5fd6']]; // gold, blue, pink, green, violet
+  ['#ffd9e5', '#ff7aa2', '#d9507c'], ['#d9ffe6', '#5fe0a0', '#2fae73'], ['#efe2ff', '#b48cff', '#8a5fd6'], ['#ffffff', '#e8ecf8', '#a9b4d0']]; // gold, blue, pink, green, violet, silver
 
 function hills(c, off, f, base, amp) {
   c.beginPath(); c.moveTo(0, FLOOR);

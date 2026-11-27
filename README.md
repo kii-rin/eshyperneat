@@ -16,6 +16,11 @@ Evolves neural-network brains right in the browser. Pick the method per run:
   in two halves with a mirror mutation (gene duplication); brains compete only with neighbours on a ring.
   On Flappy Bird (same 8,000 brain tests each) its average was ~420-490 vs ~270-325 for NEAT and ~400-435 for CMA-ES,
   with 2-4 link brains.
+- **SNAP2** (ours + learning): SNAP plus momentum (a lineage reuses the last weight change that worked), racing (every
+  brain plays one level, only the top 20% play all) and lifetime learning (the top 5 brains get a policy-gradient step
+  with a small linear critic from a few noisy runs, kept only if it scores better; children inherit it). SNAP is unchanged.
+  So far: about twice as fast as SNAP per brain tested, similar scores; on Walker the learning step is rarely accepted
+  and PPO is still clearly ahead.
 - **All (compare)**: trains every method at once, each in its own thread, and plots their best score
   against training time. Each method's current best flies the same level in its own colour.
 
@@ -36,6 +41,7 @@ Run it locally with any static server:
 
 - `eshyperneat.js`: NEAT, the quadtree substrate search for ES-HyperNEAT, settings for both, and the brain (`Net`).
 - `snap.js`: SNAP, our own method (see above).
+- `snap2.js`: SNAP2, built on SNAP.
 - `cmaes.js`: CMA-ES (Hansen's standard settings, Jacobi eigen-decomposition).
 - `ppo.js`: PPO (actor-critic network, GAE, clipped objective, Adam).
 - `worker.js`: runs training in a Web Worker so the page stays smooth. Levels (pipe layouts) change every `newLevelsEvery` generations.

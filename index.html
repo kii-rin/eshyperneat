@@ -38,7 +38,8 @@ canvas{display:block;width:100%;border-radius:8px;background:#070c26}
 .views{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 @media (max-width:760px){.views{grid-template-columns:1fr}}
 .tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
-.tiles.six{grid-template-columns:repeat(6,1fr)}
+.tiles.six{grid-template-columns:repeat(7,1fr)}
+.tiles.six .tile b{font-size:16px}
 @media (max-width:560px){.tiles{grid-template-columns:repeat(2,1fr)}.tiles .tile:first-child{grid-column:span 2}}
 .tile{background:var(--panel-2);border-radius:8px;padding:8px 10px;min-width:0}
 .tile b{display:block;font:500 19px/1.2 var(--mono);font-variant-numeric:tabular-nums}
@@ -82,8 +83,8 @@ footer code{font:12px var(--mono);color:var(--ink)}
   </div>
   <div class="bar">
     <select id="envSel" aria-label="Environment"></select>
-    <select id="methodSel" aria-label="Method" title="NEAT evolves the brain directly. ES-HyperNEAT evolves a pattern that grows the brain; best for many inputs laid out in space. PPO is reinforcement learning: one brain learns from trial and error. CMA-ES evolves the weights of a fixed network. SNAP is our own: small growing networks with gentle, self-tuning mutations. All trains every method side by side.">
-      <option value="neat">NEAT</option><option value="es">ES-HyperNEAT</option><option value="ppo">PPO</option><option value="cma">CMA-ES</option><option value="snap">SNAP (ours)</option><option value="all">All (compare)</option>
+    <select id="methodSel" aria-label="Method" title="NEAT evolves the brain directly. ES-HyperNEAT evolves a pattern that grows the brain; best for many inputs laid out in space. PPO is reinforcement learning: one brain learns from trial and error. CMA-ES evolves the weights of a fixed network. SNAP is our own: small growing networks with gentle, self-tuning mutations. SNAP2 adds momentum, racing and lifetime learning. All trains every method side by side.">
+      <option value="neat">NEAT</option><option value="es">ES-HyperNEAT</option><option value="ppo">PPO</option><option value="cma">CMA-ES</option><option value="snap">SNAP (ours)</option><option value="snap2">SNAP2 (ours + learning)</option><option value="all">All (compare)</option>
     </select>
     <button id="trainBtn" class="primary">Train</button>
     <button id="resetBtn" title="Start a fresh run">New</button>
@@ -116,6 +117,7 @@ footer code{font:12px var(--mono);color:var(--ink)}
   <div class="tile"><span id="tScoreName">Best score</span><b id="tScore">–</b></div>
   <div class="tile"><span id="tSpeciesName">Species</span><b id="tSpecies">–</b></div>
   <div class="tile" id="tExtraTile" hidden><span id="tExtraName"></span><b id="tExtra">–</b></div>
+  <div class="tile" id="tExtra2Tile" hidden><span id="tExtra2Name"></span><b id="tExtra2">–</b></div>
 </section>
 
 <section class="panel">
@@ -156,9 +158,9 @@ const $ = id => document.getElementById(id);
 const BG = '#070c26', W_SCALE = 3;
 const S = { envId: Object.keys(envs)[0], method: Object.values(envs)[0].method || 'neat', P: null, custom: {}, running: false, gen: 0, hist: [], lineup: null, pending: null,
   bestFit: -Infinity, bestScore: 0, speed: 1, show: 1, runners: [], worker: null, times: [] };
-const COLORS = ['#f5a83c', '#6fc3ff', '#ff7aa2', '#5fe0a0', '#b48cff'], PLACE = ['1st', '2nd', '3rd', '4th'];
-const ALL = ['neat', 'es', 'ppo', 'cma', 'snap']; // order = colour in All mode
-const ALL_TILES = ['tBest', 'tMean', 'tScore', 'tSpecies', 'tExtra'];
+const COLORS = ['#f5a83c', '#6fc3ff', '#ff7aa2', '#5fe0a0', '#b48cff', '#e8ecf8'], PLACE = ['1st', '2nd', '3rd', '4th'];
+const ALL = ['neat', 'es', 'ppo', 'cma', 'snap', 'snap2']; // order = colour in All mode
+const ALL_TILES = ['tBest', 'tMean', 'tScore', 'tSpecies', 'tExtra', 'tExtra2'];
 const mName = m => METHODS[m].name;
 
 for (const [id, e] of Object.entries(envs)) $('envSel').add(new Option(e.name, id));
@@ -191,8 +193,8 @@ function reset(save) {
   $('tGen').textContent = '0'; $('brainInfo').textContent = ''; $('gameInfo').textContent = 'press Train';
   $('trainBtn').textContent = 'Train'; $('prog').style.width = '0';
   $('log').textContent = settingsFor(S.method).name + '. Press Train. Each generation prints a report here, like neat-python.'; logStarted = false;
-  const ppo = S.method === 'ppo', cma = S.method === 'cma', snap = S.method === 'snap';
-  $('tExtraTile').hidden = true; document.querySelector('.tiles').classList.remove('six'); // PPO: one learner, no generations or population
+  const ppo = S.method === 'ppo', cma = S.method === 'cma', snap = S.method === 'snap' || S.method === 'snap2';
+  $('tExtraTile').hidden = true; $('tExtra2Tile').hidden = true; document.querySelector('.tiles').classList.remove('six'); // PPO: one learner, no generations or population
   [['tBest', 'Best ever'], ['tMean', 'Average now'], ['tScore', 'Best ' + (env.scoreName || 'score')], ['tSpecies', '']].forEach(([id, l]) => {
     if (l) $(id).previousElementSibling.textContent = l; $(id).style.color = ''; });
   $('brainSel').hidden = true;
@@ -221,7 +223,7 @@ function resetAll(cache) {
   Object.assign(S, { running: false, lineup: null, pending: null, P: { method: 'all' }, runId: cache ? cache.runId : 'run' + Date.now(), saved: false, times: [] });
   brain.net = null; brain.runner = null; $('methodSel').value = 'all'; fillSettings();
   $('tGenName').textContent = 'Training time'; $('tGen').textContent = '0s';
-  $('tExtraTile').hidden = false; document.querySelector('.tiles').classList.add('six');
+  $('tExtraTile').hidden = false; $('tExtra2Tile').hidden = false; document.querySelector('.tiles').classList.add('six');
   ALL_TILES.map((id, i) => [id, i]).forEach(([id, i]) => {
     $(id).textContent = '–'; $(id).previousElementSibling.textContent = mName(ALL[i]) + ' best'; $(id).style.color = COLORS[i];
   });
@@ -232,12 +234,12 @@ function resetAll(cache) {
   $('brainSel').innerHTML = ALL.map(m => `<option value="${m}">${mName(m)}</option>`).join('');
   $('brainInfo').textContent = ''; $('gameInfo').textContent = 'press Train';
   $('trainBtn').textContent = 'Train'; $('prog').style.width = '0';
-  $('log').textContent = 'All five methods train at the same time, each in its own thread, on the same game. Press Train.'; logStarted = false;
+  $('log').textContent = 'All six methods train at the same time, each in its own thread, on the same game. Press Train.'; logStarted = false;
   if (cache) {
     for (const t of S.all) if (t.hist.length) $(ALL_TILES[t.i]).innerHTML = `${t.best.toFixed(0)}<small> · avg ${t.mean.toFixed(0)}</small>`;
     $('tGen').textContent = fmtTime(Math.max(...S.all.map(t => t.secs)));
     if (S.all.some(t => t.next)) S.lineup = { all: true };
-    $('log').textContent = 'Resumed your last session where you left off. Press Train to continue all five.';
+    $('log').textContent = 'Resumed your last session where you left off. Press Train to continue all six.';
   }
   newRound(); drawChart(); listSaves();
 }
@@ -418,7 +420,9 @@ const LABELS = { pop: 'Population', episodes: 'Runs per brain', newLevelsEvery: 
   gamma: 'Gamma (how far ahead)', lambda: 'GAE lambda', clip: 'Clip range', entCoef: 'Entropy bonus', logStd0: 'Starting log std',
   sigma0: 'Starting step size (sigma)', radius: 'Neighbours on each side', safeDiv: 'Max behaviour change per child',
   addLink: 'Add link chance', delLink: 'Delete link chance', mirror: 'Mirror neuron chance', costNode: 'Energy per neuron',
-  costLink: 'Energy per link', costCross: 'Energy per link across halves', costPath: 'Energy per extra path step' };
+  costLink: 'Energy per link', costCross: 'Energy per link across halves', costPath: 'Energy per extra path step',
+  momentum: 'Momentum (reuse last good change)', race: 'Share playing every level', tuneTop: 'Brains that learn each gen',
+  tuneRuns: 'Learning runs per brain', noise: 'Exploration noise', tuneLr: 'First learning step' };
 function fillSettings() {
   if (S.all) { $('setFields').innerHTML = '<p class="help">All uses each method\'s own settings. Pick one method to change them.</p>'; return; }
   $('setFields').innerHTML = Object.keys(LABELS).filter(k => k in S.P).map(k =>
@@ -428,7 +432,7 @@ $('applyBtn').onclick = () => {
   const c = {};
   for (const el of $('setFields').querySelectorAll('input')) if (el.value !== '' && isFinite(+el.value)) c[el.dataset.k] = +el.value;
   const rawPop = c.pop;
-  for (const k of ['pop', 'episodes', 'newLevelsEvery', 'stag', 'initDepth', 'maxDepth', 'iter', 'maxHidden', 'hidden', 'steps', 'epochs', 'batch', 'radius']) if (k in c) c[k] = Math.max(1, Math.round(c[k]));
+  for (const k of ['pop', 'episodes', 'newLevelsEvery', 'stag', 'initDepth', 'maxDepth', 'iter', 'maxHidden', 'hidden', 'steps', 'epochs', 'batch', 'radius', 'tuneTop', 'tuneRuns']) if (k in c) c[k] = Math.max(1, Math.round(c[k]));
   if ('pop' in c) c.pop = S.method === 'cma' && rawPop === 0 ? 0 : Math.max(10, c.pop); // CMA-ES: 0 = standard size
   S.custom[S.method] = c; reset();
 };
@@ -450,8 +454,8 @@ function log(m) {
   S.times.push(m.time);
   if (m.ppo) return appendLog(sb3(m));
   if (m.snap) { // SNAP: one line per generation
-    const q = m.snap, row = `${pad(m.gen, 5)} ${pad(m.best.toFixed(1), 7)} ${pad(m.mean.toFixed(1), 7)} ${pad(m.sd.toFixed(1), 6)}   ${pad(q.bestHidden, 3)}h ${pad(q.bestLinks, 3)}l   ${pad(q.hidden.toFixed(1), 5)}h ${pad(q.links.toFixed(1), 5)}l ${pad(q.cross.toFixed(1), 5)}  ${pad(q.sigma.toFixed(3), 6)} ${pad((100 * q.shrunk).toFixed(0) + '%', 6)} ${pad(m.time.toFixed(2), 6)}s`;
-    return appendLog(m.gen % 20 === 0 ? [(m.gen ? '' : `SNAP: ${m.pop} brains on a ring, each competing with ${S.P.radius} neighbours per side.\n`) +
+    const q = m.snap, learn = q.tuneTop !== undefined ? `  learned ${q.tuned}/${q.tuneTop}` : '', row = `${pad(m.gen, 5)} ${pad(m.best.toFixed(1), 7)} ${pad(m.mean.toFixed(1), 7)} ${pad(m.sd.toFixed(1), 6)}   ${pad(q.bestHidden, 3)}h ${pad(q.bestLinks, 3)}l   ${pad(q.hidden.toFixed(1), 5)}h ${pad(q.links.toFixed(1), 5)}l ${pad(q.cross.toFixed(1), 5)}  ${pad(q.sigma.toFixed(3), 6)} ${pad((100 * q.shrunk).toFixed(0) + '%', 6)} ${pad(m.time.toFixed(2), 6)}s${learn}`;
+    return appendLog(m.gen % 20 === 0 ? [(m.gen ? '' : `${settingsFor(S.method).name}: ${m.pop} brains on a ring, each competing with ${S.P.radius} neighbours per side.\n`) +
       '  gen    best     avg    std   best brain    avg brain   cross   sigma  shrunk   time', row] : [row]);
   }
   if (m.cma) { // like pycma's progress lines

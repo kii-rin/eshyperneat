@@ -155,7 +155,7 @@ class Game {
     if (this.fell) { c.fillStyle = '#ff7aa2'; c.fillText('fell', 12, 44); }
   }
   drawRobot(c, k = 0, sx, sy) {
-    const col = ['#f5a83c', '#6fc3ff', '#ff7aa2', '#5fe0a0', '#b48cff'][k % 5], p = this.p, P = i => [sx(p[i].x), sy(p[i].y)];
+    const col = ['#f5a83c', '#6fc3ff', '#ff7aa2', '#5fe0a0', '#b48cff', '#e8ecf8'][k % 6], p = this.p, P = i => [sx(p[i].x), sy(p[i].y)];
     c.lineCap = 'round';
     const leg = (a, b, f, toe, shade) => { // far leg darker
       c.strokeStyle = shade; c.lineWidth = 9; c.beginPath(); c.moveTo(...P(a)); c.lineTo(...P(b)); c.lineTo(...P(f)); c.stroke();

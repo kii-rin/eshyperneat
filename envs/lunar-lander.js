@@ -104,7 +104,7 @@ class Game {
     if (this.over) { c.fillStyle = this.over === 'landed' ? '#5fe0a0' : '#ff7aa2'; c.fillText(this.over, 12, 44); }
   }
   drawLander(c, k = 0) {
-    const col = ['#f5a83c', '#6fc3ff', '#ff7aa2', '#5fe0a0', '#b48cff'][k % 5];
+    const col = ['#f5a83c', '#6fc3ff', '#ff7aa2', '#5fe0a0', '#b48cff', '#e8ecf8'][k % 6];
     c.save(); c.translate((this.x + 10) * S, H - this.y * S); c.rotate(-this.a); c.scale(S, -S); c.lineJoin = 'round';
     if (this.main > 0 && !this.over) { // main flame, flickering
       const L = 0.5 + 0.9 * this.main * (0.85 + 0.3 * Math.random());

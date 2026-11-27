@@ -3,8 +3,9 @@ import { Neat, makeNet, settingsFor } from './eshyperneat.js';
 import { PPO } from './ppo.js';
 import { CMAES } from './cmaes.js';
 import { SNAP } from './snap.js';
+import { SNAP2 } from './snap2.js';
 
-const SOLO = { ppo: PPO, cma: CMAES, snap: SNAP }; // trainers with their own next() step
+const SOLO = { ppo: PPO, cma: CMAES, snap: SNAP, snap2: SNAP2 }; // trainers with their own next() step
 import envs from './envs/index.js';
 
 let neat = null, env = null, P = null, running = false, busy = false;

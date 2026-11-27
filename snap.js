@@ -16,7 +16,7 @@ const rnd = Math.random, ri = n => Math.floor(rnd() * n);
 const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(6.283185 * rnd());
 
 /** Genome -> brain. Hidden neurons are ordered by depth (for running) and placed by half (for drawing). */
-function build(g, nIn, nOut) {
+export function build(g, nIn, nOut) { // also used by SNAP2
   const ni = nIn + 1, side = new Map(g.nodes.map(n => [n.id, n.side])), depth = new Map([...Array(ni).keys()].map(i => [i, 0]));
   for (let it = 0; it <= g.nodes.length; it++) {
     let changed = false;
@@ -34,7 +34,8 @@ function build(g, nIn, nOut) {
     pos.push([s * (0.25 + 0.6 * (L.length === 1 ? 0.5 : k / (L.length - 1))), -0.8 + 1.6 * depth.get(id) / (maxD + 1)]);
   }
   for (let o = 0; o < nOut; o++) { index.set(ni + o, pos.length); pos.push([spread(o, nOut, 1), 1]); }
-  const edges = g.links.filter(([a, b]) => index.has(a) && index.has(b)).map(([a, b, w]) => [index.get(a), index.get(b), w]);
+  const linkIdx = g.links.map((l, k) => k).filter(k => index.has(g.links[k][0]) && index.has(g.links[k][1])); // edge -> genome link
+  const edges = linkIdx.map(k => [index.get(g.links[k][0]), index.get(g.links[k][1]), g.links[k][2]]);
   const groups = [];
   let a = ni;
   for (let j = 1; j <= hid.length; j++)
@@ -43,7 +44,7 @@ function build(g, nIn, nOut) {
   let outDepth = 1; // longest path into an output, in links
   for (const [s, t] of g.links) if (t >= ni && t < ni + nOut && depth.has(s)) outDepth = Math.max(outDepth, depth.get(s) + 1);
   const net = new Net({ n: pos.length, nIn, nOut, edges, groups, pos, nHid: hid.length });
-  net.pathLen = outDepth; net.halves = true; // the brain view draws the two halves
+  net.pathLen = outDepth; net.halves = true; net.linkIdx = linkIdx; // the brain view draws the two halves
   net.cross = g.links.filter(([s, t]) => side.has(s) && side.has(t) && side.get(s) !== side.get(t)).length;
   return net;
 }
