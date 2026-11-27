@@ -1,22 +1,44 @@
-// ES-HyperNEAT in plain JavaScript: NEAT evolves CPPNs; a quadtree search turns each CPPN into a brain.
-// Runs in the browser; no build step.
+// NEAT and ES-HyperNEAT in plain JavaScript. Runs in the browser; no build step.
+//  NEAT:         the genome is the brain itself.
+//  ES-HyperNEAT: NEAT evolves a CPPN (a pattern); a quadtree search over it places the neurons and links.
 export const C_IN = 6, C_OUT = 6; // CPPN inputs 0..5 = x1 y1 x2 y2 distance bias; node 6 is the output
-const N_ACT = 5; // tanh sin gauss abs linear
-export const DEFAULTS = { pop: 100, episodes: 3, initDepth: 2, maxDepth: 3, varThr: 0.03, bandThr: 0.2,
-  iter: 1, wScale: 3, direct: true, stag: 15, maxHidden: 120, newLevelsEvery: 10 };
+const N_ACT = 5; // CPPN activations: tanh sin gauss abs linear
+
+// Settings shared by both methods, then each method's own. Mutation rates: wProb = chance a genome's weights
+// are touched, wRate = chance per link, wPower = size of a nudge, wReplace = chance per link of a fresh weight.
+export const COMMON = { pop: 100, episodes: 3, newLevelsEvery: 10, stag: 15 };
+export const METHODS = {
+  neat: { name: 'NEAT', wProb: 0.8, wRate: 0.3, wPower: 0.2, wReplace: 0.02, addNode: 0.03, addConn: 0.08, toggle: 0.01, actMut: 0 },
+  es: { name: 'ES-HyperNEAT', wProb: 0.6, wRate: 0.1, wPower: 0.1, wReplace: 0.005, addNode: 0.02, addConn: 0.03, toggle: 0.005, actMut: 0.02,
+    initDepth: 2, maxDepth: 3, varThr: 0.03, bandThr: 0.2, iter: 1, wScale: 3, direct: true, maxHidden: 120 },
+};
+export const settingsFor = method => ({ ...COMMON, ...METHODS[method], method });
 
 const rnd = Math.random, ri = n => Math.floor(rnd() * n);
 const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(6.283185 * rnd());
 const byInn = (a, b) => a[4] - b[4];
 
-// ------------------------------------------------------------ NEAT over CPPNs
+// --------------------------------------------------------------------- NEAT
 // genome = { nodes: [[id, act], ...], conns: [[a, b, w, enabled, innov], ...], fit }
+// node ids: inputs 0..nIn-1, outputs nIn..nIn+nOut-1, hidden after that.
+// ES-HyperNEAT uses it with the CPPN's 6 inputs and 1 output; NEAT with the game's inputs (+ bias) and outputs.
 export class Neat {
-  constructor(P) {
-    this.P = P;
-    this.innov = new Map(); this.nextInn = 0; this.nextNode = 7; this.split = new Map();
+  constructor(P, nIn = C_IN, nOut = 1) {
+    this.P = P; this.nIn = nIn; this.nOut = nOut; this.cppn = P.method !== 'neat';
+    this.innov = new Map(); this.nextInn = 0; this.nextNode = nIn + nOut; this.split = new Map();
     this.species = []; this.nextSp = 1; this.thr = 2; this.gen = 0; this.extinct = 0; this.info = [];
     this.pop = Array.from({ length: P.pop }, () => this.fresh());
+  }
+  toJSON() { // everything needed to resume; species keep one representative genome
+    return { nIn: this.nIn, nOut: this.nOut, innov: [...this.innov], nextInn: this.nextInn, nextNode: this.nextNode, split: [...this.split],
+      species: this.species.map(s => ({ id: s.id, rep: s.rep || s.m[0], best: s.best, stale: s.stale, born: s.born })),
+      nextSp: this.nextSp, thr: this.thr, gen: this.gen, extinct: this.extinct, pop: this.pop };
+  }
+  static fromJSON(d, P) {
+    const n = Object.create(Neat.prototype);
+    Object.assign(n, d, { P, cppn: P.method !== 'neat', innov: new Map(d.innov), split: new Map(d.split), info: [],
+      species: d.species.map(s => ({ ...s, best: s.best ?? -Infinity, m: [s.rep] })) });
+    return n;
   }
   inn(a, b) {
     const k = a + ':' + b;
@@ -25,9 +47,10 @@ export class Neat {
   }
   fresh() {
     const g = { nodes: [], conns: [], fit: 0 };
-    for (let i = 0; i < C_IN; i++) g.conns.push([i, C_OUT, rnd() * 4 - 2, true, this.inn(i, C_OUT)]);
-    if (rnd() < 0.5) this.addNode(g);
-    if (rnd() < 0.3) this.addConn(g);
+    for (let i = 0; i < this.nIn; i++) for (let o = this.nIn; o < this.nIn + this.nOut; o++) g.conns.push([i, o, rnd() * 4 - 2, true, this.inn(i, o)]);
+    g.conns.sort(byInn);
+    if (this.cppn && rnd() < 0.5) this.addNode(g);
+    if (this.cppn && rnd() < 0.3) this.addConn(g);
     return g;
   }
   static clone(g) { return { nodes: g.nodes.map(n => n.slice()), conns: g.conns.map(c => c.slice()), fit: 0 }; }
@@ -41,7 +64,7 @@ export class Neat {
       nid = this.nextNode++;
       if (!this.split.has(c[4])) this.split.set(c[4], nid);
     }
-    g.nodes.push([nid, ri(N_ACT)]);
+    g.nodes.push([nid, this.cppn ? ri(N_ACT) : 0]);
     g.conns.push([c[0], nid, 1, true, this.inn(c[0], nid)], [nid, c[1], c[2], true, this.inn(nid, c[1])]);
     g.conns.sort(byInn);
   }
@@ -58,7 +81,8 @@ export class Neat {
   }
   addConn(g) {
     const hid = g.nodes.map(n => n[0]);
-    const src = [0, 1, 2, 3, 4, 5, ...hid], tgt = [...hid, C_OUT];
+    const outs = Array.from({ length: this.nOut }, (_, o) => this.nIn + o);
+    const src = [...Array(this.nIn).keys(), ...hid], tgt = [...hid, ...outs];
     for (let t = 0; t < 20; t++) {
       const a = src[ri(src.length)], b = tgt[ri(tgt.length)];
       if (a === b || g.conns.some(c => c[0] === a && c[1] === b) || Neat.hasPath(g, b, a)) continue;
@@ -67,16 +91,17 @@ export class Neat {
       return;
     }
   }
-  mutate(g) { // gentle on purpose: in ES-HyperNEAT a small CPPN change can rebuild the whole brain
-    if (rnd() < 0.6) for (const c of g.conns) {
+  mutate(g) { // ES-HyperNEAT needs it gentle: a small CPPN change can rebuild the whole brain
+    const P = this.P;
+    if (rnd() < P.wProb) for (const c of g.conns) {
       const r = rnd();
-      if (r < 0.1) c[2] = Math.max(-5, Math.min(5, c[2] + gauss() * 0.1));
-      else if (r < 0.105) c[2] = rnd() * 4 - 2;
+      if (r < P.wRate) c[2] = Math.max(-5, Math.min(5, c[2] + gauss() * P.wPower));
+      else if (r < P.wRate + P.wReplace) c[2] = rnd() * 4 - 2;
     }
-    if (rnd() < 0.02) this.addNode(g);
-    if (rnd() < 0.03) this.addConn(g);
-    if (g.nodes.length && rnd() < 0.02) g.nodes[ri(g.nodes.length)][1] = ri(N_ACT);
-    if (rnd() < 0.005) { const c = g.conns[ri(g.conns.length)]; c[3] = !c[3]; }
+    if (rnd() < P.addNode) this.addNode(g);
+    if (rnd() < P.addConn) this.addConn(g);
+    if (this.cppn && g.nodes.length && rnd() < P.actMut) g.nodes[ri(g.nodes.length)][1] = ri(N_ACT);
+    if (rnd() < P.toggle) { const c = g.conns[ri(g.conns.length)]; c[3] = !c[3]; }
   }
   static cross(p1, p2) { // p1 is the fitter parent; its structure is kept
     const m = new Map(p2.conns.map(c => [c[4], c])), na = new Map(p2.nodes.map(n => [n[0], n[1]]));
@@ -285,6 +310,39 @@ export function buildNet(cq, nIn, nOut, P) {
     if (j === kept.length || hid.get(kept[j])[1] !== hid.get(kept[j - 1])[1]) { groups.push([a, ni + j]); a = ni + j; }
   groups.push([ni + kept.length, pos.length]);
   return new Net({ n: pos.length, nIn, nOut, edges, groups, pos, nHid: kept.length });
+}
+
+// ------------------------------------------------------------- NEAT brains
+/** NEAT genome -> brain. Hidden neurons are laid out by depth (longest path from an input), for running and drawing. */
+export function neatNet(g, nIn, nOut) {
+  const ni = nIn + 1, hidIds = new Set(g.nodes.map(n => n[0])), en = g.conns.filter(c => c[3]);
+  const depth = new Map([...Array(ni).keys()].map(i => [i, 0]));
+  for (let it = 0; it <= hidIds.size; it++) {
+    let changed = false;
+    for (const [a, b] of en) if (depth.has(a) && hidIds.has(b) && !(depth.get(b) >= depth.get(a) + 1)) { depth.set(b, depth.get(a) + 1); changed = true; }
+    if (!changed) break;
+  }
+  const hid = [...hidIds].filter(id => depth.has(id)).sort((a, b) => depth.get(a) - depth.get(b) || a - b);
+  const maxD = Math.max(1, ...hid.map(id => depth.get(id))), index = new Map(), pos = [];
+  const spread = (k, K, m) => (K === 1 ? 0 : -m + 2 * m * k / (K - 1));
+  for (let i = 0; i < ni; i++) { index.set(i, pos.length); pos.push([spread(i, ni, 1), -1]); }
+  const layer = new Map();
+  for (const id of hid) { const d = depth.get(id); if (!layer.has(d)) layer.set(d, []); layer.get(d).push(id); }
+  for (const id of hid) { const L = layer.get(depth.get(id)); const k = L.indexOf(id);
+    index.set(id, pos.length); pos.push([spread(k, L.length, 0.8), -0.8 + 1.6 * depth.get(id) / (maxD + 1)]); }
+  for (let o = 0; o < nOut; o++) { index.set(ni + o, pos.length); pos.push([spread(o, nOut, 1), 1]); }
+  const edges = en.filter(([a, b]) => index.has(a) && index.has(b)).map(([a, b, w]) => [index.get(a), index.get(b), w]);
+  const groups = [];
+  let a = ni;
+  for (let j = 1; j <= hid.length; j++)
+    if (j === hid.length || depth.get(hid[j]) !== depth.get(hid[j - 1])) { groups.push([a, ni + j]); a = ni + j; }
+  groups.push([ni + hid.length, pos.length]);
+  return new Net({ n: pos.length, nIn, nOut, edges, groups, pos, nHid: hid.length });
+}
+
+/** Genome -> brain, by method. */
+export function makeNet(g, nIn, nOut, P) {
+  return P.method === 'neat' ? neatNet(g, nIn, nOut) : buildNet(compileCppn(g), nIn, nOut, P);
 }
 
 // ---------------------------------------------------------------- the brain

@@ -1,7 +1,14 @@
 # ES-HyperNEAT lite
 
-Evolves neural-network brains right in the browser with ES-HyperNEAT: NEAT evolves a pattern (a CPPN),
-and a quadtree search over that pattern decides where neurons go and how they link.
+Evolves neural-network brains right in the browser. Pick the method per run:
+
+- **NEAT** (default): the genome is the brain. Best for small control tasks like Flappy Bird.
+- **ES-HyperNEAT**: NEAT evolves a pattern (a CPPN), and a quadtree search over it decides where neurons go
+  and how they link. Best when there are many inputs laid out in space (sensor arcs, grids, symmetric bodies).
+
+Each method has tested defaults; the Settings panel at the bottom lets you change them.
+Saves (one slot per run, kept in your browser, auto-updated every 10 generations) let you resume later;
+download one to move it to another device.
 Watch the champion play and its brain fire in real time. Plain JavaScript, no build step, no server.
 
 GitHub Actions publishes the site to GitHub Pages on every push to `main`
@@ -13,7 +20,7 @@ Run it locally with any static server:
 
 ## Files
 
-- `eshyperneat.js`: NEAT over CPPNs, the quadtree substrate search, and the brain (`Net`).
+- `eshyperneat.js`: NEAT, the quadtree substrate search for ES-HyperNEAT, settings for both, and the brain (`Net`).
 - `worker.js`: runs evolution in a Web Worker so the page stays smooth. Levels (pipe layouts) change every `newLevelsEvery` generations.
 - `index.html`: the page: champion replay, live brain, stats, fitness curve.
 - `envs/`: one file per game. `envs/index.js` lists them.
@@ -30,6 +37,7 @@ export default {
   scoreName: 'points',        // shown as "Best points"
   width: 500, height: 360,    // drawing size
   maxSteps: 3000,
+  method: 'es',               // optional: open this game with ES-HyperNEAT (default NEAT)
   Game,                       // class: constructor(seed), reset() -> inputs, step(outputs) -> { obs, reward, done },
 };                            //        .score, .t (steps so far), draw(ctx)
 ```

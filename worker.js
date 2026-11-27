@@ -1,5 +1,5 @@
 // Runs evolution in the background so the page stays smooth.
-import { Neat, compileCppn, buildNet, DEFAULTS } from './eshyperneat.js';
+import { Neat, makeNet, settingsFor } from './eshyperneat.js';
 import envs from './envs/index.js';
 
 let neat = null, env = null, P = null, running = false, busy = false;
@@ -20,7 +20,7 @@ export async function generation(neat, env, P, onProgress) {
   const base = Math.floor(neat.gen / P.newLevelsEvery); // same levels for a while, so lucky runs don't decide who breeds
   const seeds = Array.from({ length: P.episodes }, (_, k) => base * 1000 + k + 1), rows = [];
   for (let i = 0; i < neat.pop.length; i++) {
-    const g = neat.pop[i], net = buildNet(compileCppn(g), env.inputs.length, env.outputs.length, P);
+    const g = neat.pop[i], net = makeNet(g, env.inputs.length, env.outputs.length, P);
     let fit = 0, score = 0;
     for (const s of seeds) { const game = new env.Game(s); fit += playEpisode(game, net, env.maxSteps); score = Math.max(score, game.score); }
     g.fit = fit / seeds.length;
@@ -47,6 +47,9 @@ function distinct(rows) { // the top 4 different brains (copies of the best woul
   return out;
 }
 
+/** NEAT evolves the brain directly (game inputs + bias -> outputs); ES-HyperNEAT evolves a 6-input CPPN. */
+export const newNeat = (P, env) => (P.method === 'neat' ? new Neat(P, env.inputs.length + 1, env.outputs.length) : new Neat(P));
+
 const tick = () => new Promise(r => setTimeout(r, 0));
 
 async function loop() {
@@ -65,7 +68,9 @@ async function loop() {
 if (typeof self !== 'undefined' && typeof WorkerGlobalScope !== 'undefined') {
   self.onmessage = e => {
     const m = e.data;
-    if (m.cmd === 'reset') { running = false; env = envs[m.env]; P = { ...DEFAULTS, ...(m.P || {}) }; neat = new Neat(P); }
+    if (m.cmd === 'reset') { running = false; env = envs[m.env]; P = { ...settingsFor(m.P.method), ...m.P }; neat = newNeat(P, env); }
+    if (m.cmd === 'load') { running = false; env = envs[m.save.env]; P = { ...settingsFor(m.save.P.method), ...m.save.P }; neat = Neat.fromJSON(m.save.neat, P); }
+    if (m.cmd === 'save') postMessage({ type: 'state', neat: neat.toJSON(), P, auto: m.auto });
     if (m.cmd === 'start') { running = true; loop(); }
     if (m.cmd === 'pause') running = false;
   };
