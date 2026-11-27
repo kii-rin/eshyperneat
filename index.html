@@ -177,7 +177,7 @@ function reset(save) {
   S.worker.onerror = e => { $('gameInfo').textContent = 'worker error: ' + (e.message || 'see console'); };
   S.P = save ? save.P : { ...settingsFor(S.method), ...(S.custom[S.method] || {}) };
   S.worker.postMessage(save ? { cmd: 'load', save } : { cmd: 'reset', env: S.envId, P: S.P });
-  S.runId = save ? save.id : 'run' + Date.now(); S.saved = !!save;
+  S.runId = save ? save.run || save.id : 'run' + Date.now();
   $('methodSel').value = S.method; fillSettings();
   Object.assign(S, { running: false, gen: 0, hist: [], lineup: null, pending: null, bestFit: -Infinity, bestScore: 0, times: [] });
   brain.net = null; brain.runner = null;
@@ -235,12 +235,10 @@ function saveAll(auto) { // ask every worker for its state; stored once all four
 function storeAll() { // one ordinary save per method, so each can be loaded or deleted on its own
   const e = envs[S.envId], list = readSaves();
   for (const t of S.all) {
-    const id = S.runId + '-' + t.method, i = list.findIndex(x => x.id === id);
-    if (i >= 0) list.splice(i, 1);
-    list.unshift({ id, env: S.envId, P: t.P, state: t.state, date: Date.now(), name: `${e.name} · ${mName(t.method)}`, gen: t.gen,
+    list.unshift({ id: 'save' + Date.now() + '-' + t.method, run: S.runId, env: S.envId, P: t.P, state: t.state, date: Date.now(), name: `${e.name} · ${mName(t.method)}`, gen: t.gen,
       hist: t.hist.map(r => [r[3], r[2]]), bestFit: t.best, bestScore: t.score, lineup: t.top && { gen: t.gen - 1, players: t.top } });
   }
-  if (writeSaves(list)) { S.saved = true; if (!S.allSaving.auto) setSaveMsg('Saved 4 runs, one per method. They update themselves every 30 seconds of training.'); }
+  if (writeSaves(list)) setSaveMsg('Saved 4 new snapshots, one per method.');
   S.allSaving = null; S.lastSave = Date.now(); listSaves();
 }
 function onAll(t, m) {
@@ -251,7 +249,6 @@ function onAll(t, m) {
   if (!S.lineup) { S.lineup = { all: true }; newRound(); }
   const secs = Math.max(...S.all.map(x => x.secs));
   $('tGen').textContent = fmtTime(secs);
-  if (S.saved && !S.allSaving && Date.now() - (S.lastSave || 0) > 30000) saveAll(true); // keep this run's slot fresh
   $(['tBest', 'tMean', 'tScore', 'tSpecies'][t.i]).innerHTML = `${t.best.toFixed(0)}<small> · avg ${t.mean.toFixed(0)}</small>`;
   const unit = t.method === 'ppo' ? 'update' : 'gen';
   appendLog([`[${mName(t.method).padEnd(12)}] ${unit} ${String(m.gen).padStart(4)}  best ${m.best.toFixed(1).padStart(6)}  avg ${m.mean.toFixed(1).padStart(6)}  ${env().scoreName || 'score'} ${m.score}  (${m.time.toFixed(2)}s)`]);
@@ -272,7 +269,6 @@ function onWorker(e) {
   roundInfo();
   $('tScore').textContent = S.bestScore; $('tSpecies').textContent = m.ppo ? m.ppo.total_timesteps.toLocaleString() : m.cma ? m.cma.sigma.toFixed(3) : m.species.length;
   drawChart(); log(m);
-  if (S.saved && S.gen % 10 === 0) S.worker.postMessage({ cmd: 'save', auto: true }); // keep this run's slot fresh
 }
 $('trainBtn').onclick = () => {
   S.running = !S.running;
@@ -286,7 +282,7 @@ $('showSel').onchange = e => { S.show = +e.target.value; newRound(); };
 $('speedBtn').onclick = () => { S.speed = S.speed >= 8 ? 1 : S.speed * 2; $('speedBtn').textContent = S.speed + '×'; };
 
 /* ---------------- saves: one slot per run, kept in this browser ---------------- */
-const KEY = 'eshyperneat-saves', MAX_SAVES = 12;
+const KEY = 'eshyperneat-saves', MAX_SAVES = 20;
 const readSaves = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; } };
 function writeSaves(list) {
   try { localStorage.setItem(KEY, JSON.stringify(list, (k, v) => (typeof v === 'number' && !Number.isInteger(v) ? +v.toPrecision(6) : v))); return true; } // 6 digits is plenty to resume
@@ -294,18 +290,17 @@ function writeSaves(list) {
 }
 const setSaveMsg = t => { $('saveMsg').textContent = t; };
 $('saveBtn').onclick = () => {
-  const ids = S.all ? S.all.map(t => S.runId + '-' + t.method) : [S.runId], have = readSaves(); // All saves 4 runs
-  if (have.length + ids.filter(id => !have.some(x => x.id === id)).length > MAX_SAVES) { setSaveMsg(`The folder holds ${MAX_SAVES} saves. Delete some first.`); return; }
+  if (readSaves().length + (S.all ? S.all.length : 1) > MAX_SAVES) { setSaveMsg(`The folder holds ${MAX_SAVES} saves. Delete some first.`); return; } // every Save is a new one
   if (S.all) { if (!S.allSaving) saveAll(false); return; }
   S.worker.postMessage({ cmd: 'save' });
 };
 function store(m) { // called with the worker's population; overwrites this run's slot
-  const env = envs[S.envId], save = { id: S.runId, env: S.envId, P: m.P, state: m.state, date: Date.now(),
+  const env = envs[S.envId], save = { id: 'save' + Date.now(), run: S.runId, env: S.envId, P: m.P, state: m.state, date: Date.now(),
     name: `${env.name} · ${settingsFor(m.P.method).name}`, gen: S.gen, hist: S.hist, bestFit: S.bestFit, bestScore: S.bestScore,
     lineup: S.pending || S.lineup };
-  const list = readSaves().filter(x => x.id !== save.id);
+  const list = readSaves();
   list.unshift(save);
-  if (writeSaves(list)) { S.saved = true; if (!m.auto) setSaveMsg('Saved. It updates itself every 10 generations.'); }
+  if (writeSaves(list)) setSaveMsg(`Saved a new snapshot at ${S.method === 'ppo' ? 'update' : 'generation'} ${S.gen}.`);
   listSaves();
 }
 function restore(sv) {
@@ -323,7 +318,7 @@ function listSaves() {
   const list = readSaves();
   $('saveList').innerHTML = list.length ? '' : '<div class="note">No saves yet. Press Save in the top bar.</div>';
   for (const sv of list) {
-    const row = document.createElement('div'), cur = sv.id === S.runId || (S.all && sv.id.startsWith(S.runId + '-'));
+    const row = document.createElement('div'), cur = (sv.run || sv.id) === S.runId;
     row.innerHTML = `<span><b>${sv.name}</b>${cur ? ' <i class="tag">this run</i>' : ''}<br><span class="note">${sv.P.method === 'ppo' ? 'update' : 'gen'} ${sv.gen} · best ${(sv.bestFit ?? 0).toFixed(1)} · ${new Date(sv.date).toLocaleString()}</span></span>
       <span class="bar"><button class="small" data-a="load">Load</button><button class="small" data-a="dl" title="Download as a file">⇩</button><button class="small" data-a="del">Delete</button></span>`;
     row.querySelector('[data-a=load]').onclick = () => load(sv);
@@ -335,7 +330,6 @@ function listSaves() {
     row.querySelector('[data-a=del]').onclick = () => {
       if (!confirm(`Delete "${sv.name}"?`)) return;
       writeSaves(readSaves().filter(x => x.id !== sv.id));
-      if (cur) S.saved = false;
       listSaves();
     };
     $('saveList').appendChild(row);

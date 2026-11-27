@@ -13,7 +13,7 @@ Evolves neural-network brains right in the browser. Pick the method per run:
   against training time. Each method's current best flies the same level in its own colour.
 
 Each method has tested defaults; the Settings panel at the bottom lets you change them.
-Saves (one slot per run, kept in your browser, auto-updated every 10 generations) let you resume later;
+Saves (each Save press makes a new snapshot, kept in your browser, up to 20) let you resume later;
 download one to move it to another device.
 Watch the champion play and its brain fire in real time. Plain JavaScript, no build step, no server.
 
