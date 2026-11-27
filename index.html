@@ -348,6 +348,7 @@ function store(m) { // called with the worker's population; every Save is a new 
 function restore(sv) {
   Object.assign(S, { gen: sv.gen, hist: sv.hist, bestFit: sv.bestFit ?? -Infinity, bestScore: sv.bestScore, pending: sv.lineup });
   $('tGen').textContent = S.gen; $('tBest').textContent = S.hist.length ? S.bestFit.toFixed(1) : '–';
+  $('tMean').textContent = S.hist.length ? S.hist.at(-1)[1].toFixed(1) : '–';
   $('tScore').textContent = S.bestScore; $('log').textContent = `Loaded "${sv.name}" at generation ${sv.gen}. Press Train to continue.`;
   drawChart();
 }
