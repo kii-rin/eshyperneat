@@ -5,6 +5,7 @@
 //       score (a number shown in the stats); draw(ctx, { color }) paints one frame at width x height;
 //       draw(ctx, { agentOnly: true, color }) paints only the player (used to show several winners at once).
 //       color is 0..3 (1st..4th winner). Games with the same seed must play the same level.
+// Optional: maxFitness: the best possible score; when a population's average reaches it, a snapshot is saved.
 // Optional: method: 'es' opens the game with ES-HyperNEAT (default is NEAT). Pick it for many inputs laid out in space.
 // Keep inputs scaled to about -1..1. Outputs are in -1..1 (tanh).
 import flappyBird from './flappy-bird.js';

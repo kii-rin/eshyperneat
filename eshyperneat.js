@@ -5,11 +5,11 @@ export const C_IN = 6, C_OUT = 6; // CPPN inputs 0..5 = x1 y1 x2 y2 distance bia
 const N_ACT = 5; // CPPN activations: tanh sin gauss abs linear
 
 // Settings shared by both methods, then each method's own. Mutation rates: wProb = chance a genome's weights
-// are touched, wRate = chance per link, wPower = size of a nudge, wReplace = chance per link of a fresh weight.
+// are touched, elite = share of the best kept unchanged each generation (steadier average), wRate = chance per link, wPower = size of a nudge, wReplace = chance per link of a fresh weight.
 export const COMMON = { pop: 100, episodes: 3, newLevelsEvery: 10, stag: 15 };
 export const METHODS = {
-  neat: { name: 'NEAT', wProb: 0.8, wRate: 0.3, wPower: 0.2, wReplace: 0.02, addNode: 0.03, addConn: 0.08, toggle: 0.01, actMut: 0 },
-  es: { name: 'ES-HyperNEAT', wProb: 0.6, wRate: 0.1, wPower: 0.1, wReplace: 0.005, addNode: 0.02, addConn: 0.03, toggle: 0.005, actMut: 0.02,
+  neat: { name: 'NEAT', elite: 0.3, wProb: 0.8, wRate: 0.3, wPower: 0.2, wReplace: 0.02, addNode: 0.03, addConn: 0.08, toggle: 0.01, actMut: 0 },
+  es: { name: 'ES-HyperNEAT', elite: 0.2, wProb: 0.6, wRate: 0.1, wPower: 0.1, wReplace: 0.005, addNode: 0.02, addConn: 0.03, toggle: 0.005, actMut: 0.02,
     initDepth: 2, maxDepth: 3, varThr: 0.03, bandThr: 0.2, iter: 1, wScale: 3, direct: true, maxHidden: 120 },
   // PPO (ppo.js): hidden = neurons per layer (2 layers), steps = frames played per update, batch = minibatch size,
   // gamma = how far ahead it cares, lambda = advantage smoothing, clip = how far one update may move the policy.
@@ -167,7 +167,8 @@ export class Neat {
     let tot = 0;
     for (const s of this.species) { s.adj = s.m.reduce((t, g) => t + g.fit - minF, 0) / s.m.length + 1e-6; tot += s.adj; }
     const N = P.pop, floor = this.species.length * 2 < N / 2 ? 2 : 0; // every species keeps a foothold
-    const spare = N - 1 - floor * this.species.length, nxt = [Neat.clone(gbest)];
+    const elites = pop.slice().sort((a, b) => b.fit - a.fit).slice(0, Math.max(1, Math.round((P.elite || 0) * N))); // copied unchanged
+    const spare = N - elites.length - floor * this.species.length, nxt = elites.map(Neat.clone);
     const breed = s => {
       const k = Math.max(1, Math.ceil(s.m.length * 0.3)), p1 = s.m[ri(k)];
       let ch;
@@ -178,7 +179,7 @@ export class Neat {
     };
     for (const s of this.species) {
       let n = floor + Math.floor(s.adj / tot * spare);
-      if (n > 0 && s.m.length >= 3 && s.m[0] !== gbest) { nxt.push(Neat.clone(s.m[0])); n--; }
+      if (n > 0 && s.m.length >= 3 && !elites.includes(s.m[0])) { nxt.push(Neat.clone(s.m[0])); n--; }
       for (; n > 0; n--) nxt.push(breed(s));
     }
     const strong = this.species.slice().sort((a, b) => b.adj - a.adj);

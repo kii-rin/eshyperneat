@@ -109,5 +109,6 @@ export default {
   scoreName: 'pipes',
   width: W, height: H,
   maxSteps: 3000,
+  maxFitness: 3000 * 0.1 + 43 * 5, // a perfect run (515): reaching it as an average triggers a snapshot
   Game,
 };

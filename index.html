@@ -180,7 +180,7 @@ function reset(save) {
   S.worker.postMessage(save ? { cmd: 'load', save } : { cmd: 'reset', env: S.envId, P: S.P });
   S.runId = save ? save.run || save.id : 'run' + Date.now();
   $('methodSel').value = S.method; fillSettings();
-  Object.assign(S, { running: false, gen: 0, hist: [], lineup: null, pending: null, bestFit: -Infinity, bestScore: 0, times: [] });
+  Object.assign(S, { running: false, gen: 0, hist: [], lineup: null, pending: null, bestFit: -Infinity, bestScore: 0, times: [], perfectSaved: false });
   brain.net = null; brain.runner = null;
   const env = envs[S.envId];
   $('tScoreName').textContent = 'Best ' + (env.scoreName || 'score');
@@ -241,25 +241,28 @@ function saveAll(auto) { // ask every worker for its state; stored once all four
   S.allSaving = { auto, got: 0 };
   for (const t of S.all) { t.state = null; t.worker.postMessage({ cmd: 'save', auto }); }
 }
+const trackSave = (t, state) => ({ id: 'save' + Date.now() + '-' + t.method, run: S.runId, env: S.envId, P: t.P, state, date: Date.now(),
+  name: `${envs[S.envId].name} · ${mName(t.method)}`, gen: t.gen, hist: t.hist.map(r => [r[3], r[2]]), bestFit: t.best, bestScore: t.score,
+  lineup: t.top && { gen: t.gen - 1, players: t.top } });
 function storeAll() {
   if (S.allSaving.auto === 'cache') { // the resume cache, not a snapshot
     writeCache({ mode: 'all', env: S.envId, runId: S.runId, custom: S.custom, date: Date.now(), tracks: S.all.map(t => ({ method: t.method, P: t.P, state: t.state,
       best: t.best, score: t.score, secs: t.secs, hist: t.hist, gen: t.gen, mean: t.mean, top: t.top })) });
     S.allSaving = null; return;
   } // one ordinary save per method, so each can be loaded or deleted on its own
-  const e = envs[S.envId], list = readSaves();
-  for (const t of S.all) {
-    list.unshift({ id: 'save' + Date.now() + '-' + t.method, run: S.runId, env: S.envId, P: t.P, state: t.state, date: Date.now(), name: `${e.name} · ${mName(t.method)}`, gen: t.gen,
-      hist: t.hist.map(r => [r[3], r[2]]), bestFit: t.best, bestScore: t.score, lineup: t.top && { gen: t.gen - 1, players: t.top } });
-  }
+  const list = readSaves();
+  for (const t of S.all) list.unshift(trackSave(t, t.state));
   if (writeSaves(list)) setSaveMsg('Saved 4 new snapshots, one per method.');
   S.allSaving = null; S.lastSave = Date.now(); listSaves();
 }
 function onAll(t, m) {
+  if (m.type === 'state' && m.auto === 'perfect') { const sv = trackSave(t, m.state); sv.name = perfectName(sv.name, t.mean);
+    return addSave(sv, `${mName(t.method)}'s average hit the maximum: saved a snapshot automatically.`); }
   if (m.type === 'state') { t.state = m.state; if (S.allSaving && ++S.allSaving.got === S.all.length) storeAll(); return; }
   if (m.type !== 'gen') return;
   t.gen = m.gen + 1; t.secs += m.time; t.best = Math.max(t.best, m.best); t.score = Math.max(t.score, m.score);
   t.mean = m.mean; t.hist.push([t.secs, t.best, m.mean, m.best]); t.next = m.top[0]; t.top = m.top;
+  if (!t.perfectSaved && isPerfect(m.mean)) { t.perfectSaved = true; t.worker.postMessage({ cmd: 'save', auto: 'perfect' }); }
   if (!S.lineup) { S.lineup = { all: true }; newRound(); }
   const secs = Math.max(...S.all.map(x => x.secs));
   $('tGen').textContent = fmtTime(secs);
@@ -283,6 +286,7 @@ function onWorker(e) {
   roundInfo();
   $('tScore').textContent = S.bestScore; $('tSpecies').textContent = m.ppo ? m.ppo.total_timesteps.toLocaleString() : m.cma ? m.cma.sigma.toFixed(3) : m.species.length;
   drawChart(); log(m);
+  if (!S.perfectSaved && isPerfect(m.mean)) { S.perfectSaved = true; S.worker.postMessage({ cmd: 'save', auto: 'perfect' }); } // once per run
 }
 $('trainBtn').onclick = () => {
   S.running = !S.running;
@@ -312,8 +316,18 @@ $('saveBtn').onclick = () => {
 const snapshot = m => ({ id: 'save' + Date.now(), run: S.runId, env: S.envId, P: m.P, state: m.state, date: Date.now(),
   name: `${envs[S.envId].name} · ${settingsFor(m.P.method).name}`, gen: S.gen, hist: S.hist, bestFit: S.bestFit, bestScore: S.bestScore,
   lineup: S.pending || S.lineup });
+const isPerfect = mean => envs[S.envId].maxFitness && mean >= envs[S.envId].maxFitness - 0.5; // the whole population scored the maximum
+function addSave(save, msg) {
+  const list = readSaves();
+  if (list.length >= MAX_SAVES) { setSaveMsg(`Perfect average reached, but the folder is full (${MAX_SAVES}). Delete some saves to keep these.`); return; }
+  list.unshift(save);
+  if (writeSaves(list)) setSaveMsg(msg);
+  listSaves();
+}
+const perfectName = (name, mean) => `${name} · ★ perfect avg ${mean.toFixed(0)}`;
 function store(m) { // called with the worker's population; every Save is a new snapshot
   const save = snapshot(m);
+  if (m.auto === 'perfect') { save.name = perfectName(save.name, S.hist.at(-1)[1]); return addSave(save, `Average hit the maximum at generation ${S.gen}: saved a snapshot automatically.`); }
   const list = readSaves();
   list.unshift(save);
   if (writeSaves(list)) setSaveMsg(`Saved a new snapshot at ${S.method === 'ppo' ? 'update' : 'generation'} ${S.gen}.`);
@@ -391,7 +405,7 @@ function resumeCache() { // on page load: pick up the last session, paused
 
 /* ---------------- settings ---------------- */
 const LABELS = { pop: 'Population', episodes: 'Runs per brain', newLevelsEvery: 'New levels every N gens', stag: 'Species stagnation (gens)',
-  wProb: 'Weight mutate chance', wRate: 'Weights touched (per link)', wPower: 'Weight nudge size', wReplace: 'Weight reset (per link)',
+  elite: 'Best kept unchanged (share)', wProb: 'Weight mutate chance', wRate: 'Weights touched (per link)', wPower: 'Weight nudge size', wReplace: 'Weight reset (per link)',
   addNode: 'Add neuron chance', addConn: 'Add link chance', toggle: 'Toggle link chance', actMut: 'Change activation chance',
   initDepth: 'Quadtree min depth', maxDepth: 'Quadtree max depth', varThr: 'Variance threshold', bandThr: 'Band threshold',
   iter: 'Hidden search passes', wScale: 'Weight scale', maxHidden: 'Max hidden neurons',
