@@ -17,9 +17,9 @@ export const METHODS = {
   // step size, safeDiv = how much a child may act differently from its parent, cost* = energy per neuron / link /
   // link crossing halves / extra path step.
   snap: { name: 'SNAP', pop: 100, episodes: 3, newLevelsEvery: 10, radius: 2, sigma0: 0.5, safeDiv: 0.1,
-    addLink: 0.1, addNode: 0.03, delLink: 0.05, mirror: 0.02, costNode: 0.3, costLink: 0.1, costCross: 0.2, costPath: 0.3 },
+    addLink: 0.1, addNode: 0.03, delLink: 0.05, mirror: 0.02, costNode: 0.03, costLink: 0.01, costCross: 0.02, costPath: 0.03 },
   // CMA-ES (cmaes.js): evolves the weights of a fixed net. pop 0 = the standard size for the net (4 + 3 ln n).
-  cma: { name: 'CMA-ES', hidden: 8, pop: 0, sigma0: 0.5, episodes: 3, newLevelsEvery: 10 },
+  cma: { name: 'CMA-ES', hidden: 8, pop: 0, sigma0: 0.2, episodes: 3, newLevelsEvery: 10 },
   ppo: { name: 'PPO', hidden: 16, lr: 0.001, steps: 2048, epochs: 10, batch: 64, gamma: 0.99, lambda: 0.95, clip: 0.2, entCoef: 0, logStd0: 0 },
 };
 export const settingsFor = method => ({ ...(method === 'neat' || method === 'es' ? COMMON : {}), ...METHODS[method], method });

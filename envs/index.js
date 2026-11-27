@@ -10,8 +10,10 @@
 // Keep inputs scaled to about -1..1. Outputs are in -1..1 (tanh).
 import flappyBird from './flappy-bird.js';
 import lunarLander from './lunar-lander.js';
+import walker from './walker.js';
 
 export default {
   'flappy-bird': flappyBird,
   'lunar-lander': lunarLander,
+  'walker': walker,
 };

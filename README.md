@@ -14,8 +14,8 @@ Evolves neural-network brains right in the browser. Pick the method per run:
   lineages explore more; a safe-mutation check shrinks any change that would make a child act too differently from
   its parent; an energy cost per neuron, link, cross-half link and path step keeps brains small; hidden neurons live
   in two halves with a mirror mutation (gene duplication); brains compete only with neighbours on a ring.
-  On Flappy Bird (same 8,000 brain tests each) its average was ~440-480 vs ~270-325 for NEAT and ~340-440 for CMA-ES,
-  with 2-3 link brains.
+  On Flappy Bird (same 8,000 brain tests each) its average was ~420-490 vs ~270-325 for NEAT and ~400-435 for CMA-ES,
+  with 2-4 link brains.
 - **All (compare)**: trains every method at once, each in its own thread, and plots their best score
   against training time. Each method's current best flies the same level in its own colour.
 
@@ -47,6 +47,11 @@ Run it locally with any static server:
 - **Flappy Bird**: 4 inputs, 1 output (flap). A perfect run scores 515.
 - **Lunar Lander**: 8 inputs (position, speed, tilt, spin, leg contacts), 2 outputs (main and side engines). Own physics,
   scored like Gymnasium's LunarLanderContinuous: ~200 means solved.
+- **Walker**: a two-legged robot walking over bumpy ground. 17 inputs (torso tilt/spin, hip speed/height, joint
+  angles and speeds, foot contacts, ground ahead), 4 outputs (target angle for each hip and knee). Own simple physics:
+  the pose is built from the support foot, the body is an inverted pendulum on the support ankle, and a landing swing
+  foot becomes the new support. Scored like Gymnasium's BipedalWalker (~300 at the finish). The hardest game here:
+  in tests PPO learned to walk best, then SNAP and NEAT.
 
 ## Add a game
 
