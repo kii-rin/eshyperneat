@@ -171,7 +171,7 @@ function stopAll() { for (const t of S.all || []) t.worker.terminate(); S.all = 
 function reset(save) {
   if (S.worker) S.worker.terminate();
   S.worker = null; stopAll();
-  if (S.method === 'all') return resetAll();
+  if (S.method === 'all') return resetAll(save);
   S.worker = new Worker('./worker.js', { type: 'module' });
   S.worker.onmessage = onWorker;
   S.worker.onerror = e => { $('gameInfo').textContent = 'worker error: ' + (e.message || 'see console'); };
@@ -203,16 +203,17 @@ function reset(save) {
   newRound(); listSaves();
 }
 /* ---------------- All: every method trains in its own worker ---------------- */
-function resetAll() {
-  const env = envs[S.envId];
+function resetAll(save) {
   S.all = ALL.map((method, i) => {
-    const t = { method, i, P: { ...settingsFor(method), ...(S.custom[method] || {}) }, worker: new Worker('./worker.js', { type: 'module' }),
+    const sv = save && save.all.find(x => x.method === method); // a saved All run brings back every method
+    const t = { method, i, P: sv ? sv.P : { ...settingsFor(method), ...(S.custom[method] || {}) }, worker: new Worker('./worker.js', { type: 'module' }),
       champ: null, best: -Infinity, score: 0, secs: 0, hist: [], gen: 0, mean: 0 };
+    if (sv) Object.assign(t, { best: sv.best ?? -Infinity, score: sv.score, secs: sv.secs, hist: sv.hist, gen: sv.gen, mean: sv.mean, next: sv.champ });
     t.worker.onmessage = e => onAll(t, e.data);
-    t.worker.postMessage({ cmd: 'reset', env: S.envId, P: t.P });
+    t.worker.postMessage(sv ? { cmd: 'load', save: { env: S.envId, P: t.P, state: sv.state } } : { cmd: 'reset', env: S.envId, P: t.P });
     return t;
   });
-  Object.assign(S, { running: false, lineup: null, pending: null, P: {}, runId: null, saved: false, times: [] });
+  Object.assign(S, { running: false, lineup: null, pending: null, P: { method: 'all' }, runId: save ? save.id : 'run' + Date.now(), saved: !!save, times: [] });
   brain.net = null; brain.runner = null; $('methodSel').value = 'all'; fillSettings();
   $('tGenName').textContent = 'Training time'; $('tGen').textContent = '0s';
   [['tBest', 0], ['tMean', 1], ['tScore', 2], ['tSpecies', 3]].forEach(([id, i]) => {
@@ -220,21 +221,42 @@ function resetAll() {
   });
   $('playTitle').textContent = 'All methods playing'; $('brainTitle').textContent = 'Brain of';
   $('chartTitle').textContent = 'Score vs training time (solid best, dashed average)';
-  $('bestLabel').parentElement.parentElement.innerHTML = ALL.map((m, i) => `<span><i style="background:${COLORS[i]}"></i>${mName(m)}</span>`).join('');
+  $('chartLegend').innerHTML = ALL.map((m, i) => `<span><i style="background:${COLORS[i]}"></i>${mName(m)}</span>`).join('');
   $('showSel').hidden = true; $('brainSel').hidden = false;
   $('brainSel').innerHTML = ALL.map(m => `<option value="${m}">${mName(m)}</option>`).join('');
   $('brainInfo').textContent = ''; $('gameInfo').textContent = 'press Train';
   $('trainBtn').textContent = 'Train'; $('prog').style.width = '0';
   $('log').textContent = 'All four methods train at the same time, each in its own thread, on the same game. Press Train.'; logStarted = false;
-  newRound(); drawChart();
+  if (save) {
+    S.all.forEach(t => { if (t.hist.length) $(['tBest', 'tMean', 'tScore', 'tSpecies'][t.i]).innerHTML = `${t.best.toFixed(0)}<small> · avg ${t.mean.toFixed(0)}</small>`; });
+    const secs = Math.max(...S.all.map(x => x.secs)); $('tGen').textContent = fmtTime(secs);
+    if (S.all.some(t => t.next)) S.lineup = { all: true };
+    $('log').textContent = `Loaded "${save.name}" after ${fmtTime(secs)} of training. Press Train to continue all four.`;
+  }
+  newRound(); drawChart(); listSaves();
+}
+const fmtTime = secs => (secs < 90 ? secs.toFixed(0) + 's' : (secs / 60).toFixed(1) + 'm');
+function saveAll(auto) { // ask every worker for its state; stored once all four answer
+  S.allSaving = { auto, got: 0 };
+  for (const t of S.all) { t.state = null; t.worker.postMessage({ cmd: 'save', auto }); }
+}
+function storeAll() {
+  const e = envs[S.envId], secs = Math.max(...S.all.map(t => t.secs));
+  store({ P: { method: 'all' }, auto: S.allSaving.auto, extra: {
+    name: `${e.name} · All (4 methods)`, gen: Math.round(secs), bestFit: Math.max(...S.all.map(t => t.best)), hist: [], bestScore: Math.max(...S.all.map(t => t.score)),
+    lineup: null, state: null,
+    all: S.all.map(t => ({ method: t.method, P: t.P, state: t.state, best: t.best, score: t.score, secs: t.secs, hist: t.hist, gen: t.gen, mean: t.mean, champ: t.next || t.champ })) } });
+  S.allSaving = null; S.lastSave = Date.now();
 }
 function onAll(t, m) {
+  if (m.type === 'state') { t.state = m.state; if (S.allSaving && ++S.allSaving.got === S.all.length) storeAll(); return; }
   if (m.type !== 'gen') return;
   t.gen = m.gen + 1; t.secs += m.time; t.best = Math.max(t.best, m.best); t.score = Math.max(t.score, m.score);
   t.mean = m.mean; t.hist.push([t.secs, t.best, m.mean]); t.next = m.top[0];
   if (!S.lineup) { S.lineup = { all: true }; newRound(); }
   const secs = Math.max(...S.all.map(x => x.secs));
-  $('tGen').textContent = secs < 90 ? secs.toFixed(0) + 's' : (secs / 60).toFixed(1) + 'm';
+  $('tGen').textContent = fmtTime(secs);
+  if (S.saved && !S.allSaving && Date.now() - (S.lastSave || 0) > 30000) saveAll(true); // keep this run's slot fresh
   $(['tBest', 'tMean', 'tScore', 'tSpecies'][t.i]).innerHTML = `${t.best.toFixed(0)}<small> · avg ${t.mean.toFixed(0)}</small>`;
   const unit = t.method === 'ppo' ? 'update' : 'gen';
   appendLog([`[${mName(t.method).padEnd(12)}] ${unit} ${String(m.gen).padStart(4)}  best ${m.best.toFixed(1).padStart(6)}  avg ${m.mean.toFixed(1).padStart(6)}  ${env().scoreName || 'score'} ${m.score}  (${m.time.toFixed(2)}s)`]);
@@ -272,22 +294,22 @@ $('speedBtn').onclick = () => { S.speed = S.speed >= 8 ? 1 : S.speed * 2; $('spe
 const KEY = 'eshyperneat-saves', MAX_SAVES = 8;
 const readSaves = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; } };
 function writeSaves(list) {
-  try { localStorage.setItem(KEY, JSON.stringify(list)); return true; }
+  try { localStorage.setItem(KEY, JSON.stringify(list, (k, v) => (typeof v === 'number' && !Number.isInteger(v) ? +v.toPrecision(6) : v))); return true; } // 6 digits is plenty to resume
   catch (e) { setSaveMsg('Could not save: browser storage is full or blocked.'); return false; }
 }
 const setSaveMsg = t => { $('saveMsg').textContent = t; };
 $('saveBtn').onclick = () => {
-  if (S.all) { setSaveMsg('Save works with one method at a time. Pick a method to save its run.'); return; }
   if (!readSaves().some(x => x.id === S.runId) && readSaves().length >= MAX_SAVES) { setSaveMsg(`The folder holds ${MAX_SAVES} saves. Delete one first.`); return; }
+  if (S.all) { if (!S.allSaving) saveAll(false); return; }
   S.worker.postMessage({ cmd: 'save' });
 };
 function store(m) { // called with the worker's population; overwrites this run's slot
   const env = envs[S.envId], save = { id: S.runId, env: S.envId, P: m.P, state: m.state, date: Date.now(),
-    name: `${env.name} · ${settingsFor(m.P.method).name}`, gen: S.gen, hist: S.hist, bestFit: S.bestFit, bestScore: S.bestScore,
-    lineup: S.pending || S.lineup };
+    name: `${env.name} · ${m.P.method === 'all' ? '' : settingsFor(m.P.method).name}`, gen: S.gen, hist: S.hist, bestFit: S.bestFit, bestScore: S.bestScore,
+    lineup: S.pending || S.lineup, ...(m.extra || {}) };
   const list = readSaves().filter(x => x.id !== save.id);
   list.unshift(save);
-  if (writeSaves(list)) { S.saved = true; if (!m.auto) setSaveMsg('Saved. It updates itself every 10 generations.'); }
+  if (writeSaves(list)) { S.saved = true; if (!m.auto) setSaveMsg(m.P.method === 'all' ? 'Saved all four methods. It updates itself every 30 seconds of training.' : 'Saved. It updates itself every 10 generations.'); }
   listSaves();
 }
 function restore(sv) {
@@ -306,7 +328,7 @@ function listSaves() {
   $('saveList').innerHTML = list.length ? '' : '<div class="note">No saves yet. Press Save in the top bar.</div>';
   for (const sv of list) {
     const row = document.createElement('div'), cur = sv.id === S.runId;
-    row.innerHTML = `<span><b>${sv.name}</b>${cur ? ' <i class="tag">this run</i>' : ''}<br><span class="note">${sv.P.method === 'ppo' ? 'update' : 'gen'} ${sv.gen} · best ${(sv.bestFit ?? 0).toFixed(1)} · ${new Date(sv.date).toLocaleString()}</span></span>
+    row.innerHTML = `<span><b>${sv.name}</b>${cur ? ' <i class="tag">this run</i>' : ''}<br><span class="note">${sv.P.method === 'all' ? fmtTime(sv.gen) + ' trained' : (sv.P.method === 'ppo' ? 'update ' : 'gen ') + sv.gen} · best ${(sv.bestFit ?? 0).toFixed(1)} · ${new Date(sv.date).toLocaleString()}</span></span>
       <span class="bar"><button class="small" data-a="load">Load</button><button class="small" data-a="dl" title="Download as a file">⇩</button><button class="small" data-a="del">Delete</button></span>`;
     row.querySelector('[data-a=load]').onclick = () => load(sv);
     row.querySelector('[data-a=dl]').onclick = () => {
@@ -315,7 +337,7 @@ function listSaves() {
       a.download = `${sv.env}-${sv.P.method}-gen${sv.gen}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     };
     row.querySelector('[data-a=del]').onclick = () => {
-      if (!confirm(`Delete "${sv.name}" (gen ${sv.gen})?`)) return;
+      if (!confirm(`Delete "${sv.name}"?`)) return;
       writeSaves(readSaves().filter(x => x.id !== sv.id));
       if (cur) S.saved = false;
       listSaves();
@@ -328,7 +350,7 @@ $('openFile').onchange = async e => {
   if (!f) return;
   try {
     const sv = JSON.parse(await f.text());
-    if (!(sv.state || sv.neat) || !sv.P) throw new Error();
+    if (!(sv.state || sv.neat || sv.all) || !sv.P) throw new Error();
     sv.id = 'run' + Date.now();
     const list = readSaves(); if (list.length >= MAX_SAVES) { setSaveMsg(`The folder holds ${MAX_SAVES} saves. Delete one first.`); return; }
     list.unshift(sv); if (writeSaves(list)) load(sv);
