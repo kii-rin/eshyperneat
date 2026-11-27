@@ -1,14 +1,14 @@
 [
  {
-  "file": "car-racing-snap-2026-11-27-23-26.json",
+  "file": "car-racing-snap-2026-11-27-23-30.json",
   "name": "Car Racing · SNAP · GitHub",
   "env": "car-racing",
   "method": "snap",
-  "gen": 348,
+  "gen": 473,
   "best": 973.619,
-  "avg": 760.67,
-  "date": 1795822182297,
-  "minutes": 3
+  "avg": 904.694,
+  "date": 1795822335997,
+  "minutes": 6
  },
  {
   "file": "flappy-bird-snap-2026-11-27-22-30.json",
