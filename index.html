@@ -113,7 +113,7 @@ footer code{font:12px var(--mono);color:var(--ink)}
 
 <script type="module">
 import envs from './envs/index.js';
-import { Net } from './eshyperneat.js';
+import { Net, DEFAULTS } from './eshyperneat.js';
 
 const $ = id => document.getElementById(id);
 const BG = '#070c26', W_SCALE = 3;
@@ -178,6 +178,7 @@ function log(m) {
   const recent = S.times.slice(-10), avg = recent.reduce((t, x) => t + x, 0) / recent.length;
   const b = m.top[0], champ = m.species.find(s => s.champ) || {};
   const L = [`\n ****** Running generation ${m.gen} ****** \n`,
+    ...(m.gen % DEFAULTS.newLevelsEvery === 0 ? [`New pipe layouts this generation (they change every ${DEFAULTS.newLevelsEvery}), so scores may dip.\n`] : []),
     `Population's average fitness: ${m.mean.toFixed(5)} stdev: ${m.sd.toFixed(5)}`,
     `Best fitness: ${m.best.toFixed(5)} - size: (${b.net.nHid}, ${b.net.edges.length}) - species ${champ.id}`,
     `Average adjusted fitness: ${(m.species.reduce((t, s) => t + s.adj, 0) / m.species.length).toFixed(3)}`,

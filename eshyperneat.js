@@ -3,7 +3,7 @@
 export const C_IN = 6, C_OUT = 6; // CPPN inputs 0..5 = x1 y1 x2 y2 distance bias; node 6 is the output
 const N_ACT = 5; // tanh sin gauss abs linear
 export const DEFAULTS = { pop: 100, episodes: 3, initDepth: 2, maxDepth: 3, varThr: 0.03, bandThr: 0.2,
-  iter: 1, wScale: 3, direct: true, stag: 15, maxHidden: 120 };
+  iter: 1, wScale: 3, direct: true, stag: 15, maxHidden: 120, newLevelsEvery: 10 };
 
 const rnd = Math.random, ri = n => Math.floor(rnd() * n);
 const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(6.283185 * rnd());
@@ -67,16 +67,16 @@ export class Neat {
       return;
     }
   }
-  mutate(g) {
-    if (rnd() < 0.85) for (const c of g.conns) {
+  mutate(g) { // gentle on purpose: in ES-HyperNEAT a small CPPN change can rebuild the whole brain
+    if (rnd() < 0.6) for (const c of g.conns) {
       const r = rnd();
-      if (r < 0.3) c[2] = Math.max(-5, Math.min(5, c[2] + gauss() * 0.25));
-      else if (r < 0.33) c[2] = rnd() * 4 - 2;
+      if (r < 0.1) c[2] = Math.max(-5, Math.min(5, c[2] + gauss() * 0.1));
+      else if (r < 0.105) c[2] = rnd() * 4 - 2;
     }
-    if (rnd() < 0.08) this.addNode(g);
-    if (rnd() < 0.15) this.addConn(g);
-    if (g.nodes.length && rnd() < 0.1) g.nodes[ri(g.nodes.length)][1] = ri(N_ACT);
-    if (rnd() < 0.03) { const c = g.conns[ri(g.conns.length)]; c[3] = !c[3]; }
+    if (rnd() < 0.02) this.addNode(g);
+    if (rnd() < 0.03) this.addConn(g);
+    if (g.nodes.length && rnd() < 0.02) g.nodes[ri(g.nodes.length)][1] = ri(N_ACT);
+    if (rnd() < 0.005) { const c = g.conns[ri(g.conns.length)]; c[3] = !c[3]; }
   }
   static cross(p1, p2) { // p1 is the fitter parent; its structure is kept
     const m = new Map(p2.conns.map(c => [c[4], c])), na = new Map(p2.nodes.map(n => [n[0], n[1]]));

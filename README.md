@@ -14,7 +14,7 @@ Run it locally with any static server:
 ## Files
 
 - `eshyperneat.js`: NEAT over CPPNs, the quadtree substrate search, and the brain (`Net`).
-- `worker.js`: runs evolution in a Web Worker so the page stays smooth.
+- `worker.js`: runs evolution in a Web Worker so the page stays smooth. Levels (pipe layouts) change every `newLevelsEvery` generations.
 - `index.html`: the page: champion replay, live brain, stats, fitness curve.
 - `envs/`: one file per game. `envs/index.js` lists them.
 

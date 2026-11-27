@@ -17,7 +17,8 @@ export function playEpisode(game, net, maxSteps) {
 
 /** Scores every genome on the same seeds; returns this generation's summary with its top 4 brains. */
 export async function generation(neat, env, P, onProgress) {
-  const seeds = Array.from({ length: P.episodes }, (_, k) => neat.gen * 1000 + k + 1), rows = [];
+  const base = Math.floor(neat.gen / P.newLevelsEvery); // same levels for a while, so lucky runs don't decide who breeds
+  const seeds = Array.from({ length: P.episodes }, (_, k) => base * 1000 + k + 1), rows = [];
   for (let i = 0; i < neat.pop.length; i++) {
     const g = neat.pop[i], net = buildNet(compileCppn(g), env.inputs.length, env.outputs.length, P);
     let fit = 0, score = 0;
@@ -33,7 +34,17 @@ export async function generation(neat, env, P, onProgress) {
   for (let i = 0; i < neat.pop.length; i++) for (let j = i + 1; j < neat.pop.length; j++) ds.push(Neat.dist(neat.pop[i], neat.pop[j]));
   const dm = ds.reduce((t, d) => t + d, 0) / (ds.length || 1), dsd = Math.sqrt(ds.reduce((t, d) => t + (d - dm) ** 2, 0) / (ds.length || 1));
   return { gen: neat.gen, pop: rows.length, best: fits[0], mean, sd, dist: [dm, dsd], score: Math.max(...rows.map(r => r.score)),
-    top: rows.slice(0, 4).map(r => ({ net: r.net.data(), fit: r.g.fit, cppn: [r.g.nodes.length, r.g.conns.filter(c => c[3]).length] })) };
+    top: distinct(rows).map(r => ({ net: r.net.data(), fit: r.g.fit, cppn: [r.g.nodes.length, r.g.conns.filter(c => c[3]).length] })) };
+}
+
+function distinct(rows) { // the top 4 different brains (copies of the best would fly as one bird)
+  const out = [], seen = new Set();
+  for (const r of rows) {
+    const key = r.g.fit + '|' + r.net.edges.map(e => e[2].toFixed(4)).join();
+    if (!seen.has(key)) { seen.add(key); out.push(r); }
+    if (out.length === 4) break;
+  }
+  return out;
 }
 
 const tick = () => new Promise(r => setTimeout(r, 0));
