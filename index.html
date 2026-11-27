@@ -41,6 +41,7 @@ canvas{display:block;width:100%;border-radius:8px;background:#070c26}
 @media (max-width:560px){.tiles{grid-template-columns:repeat(2,1fr)}.tiles .tile:first-child{grid-column:span 2}}
 .tile{background:var(--panel-2);border-radius:8px;padding:8px 10px;min-width:0}
 .tile b{display:block;font:500 19px/1.2 var(--mono);font-variant-numeric:tabular-nums}
+.tile b small{font-size:12px;color:var(--ink-dim);font-weight:400}
 .tile span{font-size:11.5px;color:var(--ink-dim);letter-spacing:.04em;text-transform:uppercase}
 .progress{height:4px;background:var(--panel-2);border-radius:2px;overflow:hidden}
 .progress i{display:block;height:100%;width:0;background:var(--accent);transition:width .15s}
@@ -206,7 +207,7 @@ function resetAll() {
   const env = envs[S.envId];
   S.all = ALL.map((method, i) => {
     const t = { method, i, P: { ...settingsFor(method), ...(S.custom[method] || {}) }, worker: new Worker('./worker.js', { type: 'module' }),
-      champ: null, best: -Infinity, score: 0, secs: 0, hist: [], gen: 0 };
+      champ: null, best: -Infinity, score: 0, secs: 0, hist: [], gen: 0, mean: 0 };
     t.worker.onmessage = e => onAll(t, e.data);
     t.worker.postMessage({ cmd: 'reset', env: S.envId, P: t.P });
     return t;
@@ -218,7 +219,7 @@ function resetAll() {
     $(id).textContent = '–'; $(id).previousElementSibling.textContent = mName(ALL[i]) + ' best'; $(id).style.color = COLORS[i];
   });
   $('playTitle').textContent = 'All methods playing'; $('brainTitle').textContent = 'Brain of';
-  $('chartTitle').textContent = 'Best score vs training time';
+  $('chartTitle').textContent = 'Score vs training time (solid best, dashed average)';
   $('bestLabel').parentElement.parentElement.innerHTML = ALL.map((m, i) => `<span><i style="background:${COLORS[i]}"></i>${mName(m)}</span>`).join('');
   $('showSel').hidden = true; $('brainSel').hidden = false;
   $('brainSel').innerHTML = ALL.map(m => `<option value="${m}">${mName(m)}</option>`).join('');
@@ -230,11 +231,11 @@ function resetAll() {
 function onAll(t, m) {
   if (m.type !== 'gen') return;
   t.gen = m.gen + 1; t.secs += m.time; t.best = Math.max(t.best, m.best); t.score = Math.max(t.score, m.score);
-  t.hist.push([t.secs, t.best]); t.next = m.top[0];
+  t.mean = m.mean; t.hist.push([t.secs, t.best, m.mean]); t.next = m.top[0];
   if (!S.lineup) { S.lineup = { all: true }; newRound(); }
   const secs = Math.max(...S.all.map(x => x.secs));
   $('tGen').textContent = secs < 90 ? secs.toFixed(0) + 's' : (secs / 60).toFixed(1) + 'm';
-  $(['tBest', 'tMean', 'tScore', 'tSpecies'][t.i]).textContent = t.best.toFixed(1);
+  $(['tBest', 'tMean', 'tScore', 'tSpecies'][t.i]).innerHTML = `${t.best.toFixed(0)}<small> · avg ${t.mean.toFixed(0)}</small>`;
   const unit = t.method === 'ppo' ? 'update' : 'gen';
   appendLog([`[${mName(t.method).padEnd(12)}] ${unit} ${String(m.gen).padStart(4)}  best ${m.best.toFixed(1).padStart(6)}  avg ${m.mean.toFixed(1).padStart(6)}  ${env().scoreName || 'score'} ${m.score}  (${m.time.toFixed(2)}s)`]);
   drawChart();
@@ -412,6 +413,7 @@ function newRound() {
   if (S.all) for (const t of S.all) if (t.next) { t.champ = t.next; t.next = null; } // All: each method's newest best
   const players = S.all ? S.all.filter(t => t.champ).map(t => ({ net: t.champ.net, fit: t.champ.fit, color: t.i, label: mName(t.method) + ' · fit', method: t.method }))
     : S.lineup ? S.lineup.players.slice(0, S.show).map((p, i) => ({ ...p, color: i, label: S.method === 'ppo' ? 'policy · avg reward' : PLACE[i] + ' · fit' })) : [];
+  roundT = 0;
   S.runners = (players.length ? players : [null]).map(p => { // every player gets the same level
     const game = new env.Game(seed), net = p && new Net(p.net);
     return { game, net, fit: p && p.fit, obs: game.reset(), alive: !!p, color: p ? p.color : 0, label: p && p.label, method: p && p.method };
@@ -432,12 +434,20 @@ function roundInfo() { // which generation is on screen, and whether a newer one
   const unit = S.method === 'ppo' ? 'update ' : 'gen ', wait = S.pending && S.pending.gen !== S.lineup.gen ? ' · ' + unit + S.pending.gen + ' up next' : '';
   $('gameInfo').textContent = unit + S.lineup.gen + (S.method === 'ppo' ? '' : ' top ' + S.show) + wait;
 }
-let idle = 0;
+let idle = 0, roundT = 0;
+const MIN_ROUND = 600; // frames (10 s at 1x) before a better brain may cut a level short
+function betterWaiting() { // a crashed bird has a clearly better replacement ready
+  const dead = S.runners.filter(r => r.net && !r.alive);
+  if (S.all) return S.all.some(t => t.next && t.next.fit > (t.champ ? t.champ.fit : -Infinity) + 1 &&
+    (!S.runners.some(r => r.method === t.method) || dead.some(r => r.method === t.method)));
+  return !!(dead.length && S.pending && S.lineup && S.pending.players[0].fit > S.lineup.players[0].fit + 1);
+}
 function frame() {
   const env = envs[S.envId], { ctx, w } = fit($('gameCv'), env.width / env.height), R = S.runners;
   if (S.lineup) {
     for (let k = 0; k < S.speed; k++) {
       if (idle) { if (--idle === 0) newRound(); break; }
+      if (++roundT > MIN_ROUND && betterWaiting()) { newRound(); break; }
       for (const r of R) if (r.alive) {
         const st = r.game.step(r.net.step(r.obs));
         r.obs = st.obs;
@@ -533,9 +543,13 @@ function drawAllChart(ctx, w, h, pl, pr, pt, pb) { // best-so-far of every metho
   for (let k = 0; k <= 3; k++) { const v = lo + (hi - lo) * k / 3, y = Y(v); ctx.beginPath(); ctx.moveTo(pl, y); ctx.lineTo(w - pr, y); ctx.stroke(); ctx.fillText(v.toFixed(0), pl - 6, y); }
   ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic'; ctx.fillText(tMax.toFixed(0) + ' s', w - pr, h - 5); ctx.textAlign = 'left';
   for (const t of T) {
-    ctx.strokeStyle = COLORS[t.i]; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(X(0), Y(t.hist[0][1]));
-    for (const [x, y] of t.hist) ctx.lineTo(X(x), Y(y));
-    ctx.stroke();
+    ctx.strokeStyle = COLORS[t.i];
+    for (const [k, dash, lw] of [[2, [4, 4], 1.2], [1, [], 1.8]]) { // dashed: population average, solid: best so far
+      ctx.setLineDash(dash); ctx.lineWidth = lw; ctx.globalAlpha = k === 2 ? 0.75 : 1; ctx.beginPath();
+      t.hist.forEach((r, j) => (j ? ctx.lineTo(X(r[0]), Y(r[k])) : ctx.moveTo(X(r[0]), Y(r[k]))));
+      ctx.stroke();
+    }
+    ctx.setLineDash([]); ctx.globalAlpha = 1;
   }
 }
 function drawChart() {
