@@ -11,9 +11,11 @@
 import flappyBird from './flappy-bird.js';
 import lunarLander from './lunar-lander.js';
 import walker from './walker.js';
+import carRacing from './car-racing.js';
 
 export default {
   'flappy-bird': flappyBird,
   'lunar-lander': lunarLander,
   'walker': walker,
+  'car-racing': carRacing,
 };

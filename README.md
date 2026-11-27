@@ -60,6 +60,11 @@ Run it locally with any static server:
   the pose is built from the support foot, the body is an inverted pendulum on the support ankle, and a landing swing
   foot becomes the new support. Scored like Gymnasium's BipedalWalker (~300 at the finish). The hardest game here:
   in tests PPO learned to walk best, then SNAP and NEAT.
+- **Car Racing**: laps around a random loop track (new track every few generations). 11 inputs (9 distance sensors
+  fanned from far left to far right, speed, heading relative to the track), 2 outputs (steer, throttle/brake). Sideways
+  grip is limited, so hairpins need braking. 100 points per lap. Made to test SNAP: the sensors mirror left and right.
+  In tests (8,000 brain tests or ~150 s): CMA-ES ~660-700 average, PPO ~725, NEAT ~610-640, SNAP ~515-710 with
+  23-26 link brains, SNAP2 ~445-625, ES-HyperNEAT ~35-60.
 
 ## Add a game
 
