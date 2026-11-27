@@ -1,0 +1,107 @@
+# Train on GitHub's computers instead of your phone.
+# Actions tab -> Train -> Run workflow: pick a game, a method (or all) and minutes.
+# The result is committed to saves/ and the site is republished; open the page, Saves -> Trained on GitHub -> Load.
+name: Train
+
+on:
+  workflow_dispatch:
+    inputs:
+      game:
+        description: Game
+        type: choice
+        options: [flappy-bird, lunar-lander, walker, car-racing]
+        default: flappy-bird
+      method:
+        description: Method (all = every method, side by side)
+        type: choice
+        options: [snap, snap2, neat, es, ppo, cma, all]
+        default: snap
+      minutes:
+        description: Minutes to train (1-340)
+        type: number
+        default: 20
+      resume:
+        description: Optional - a file in saves/ to continue (its game and method are used)
+        type: string
+        required: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      methods: ${{ steps.m.outputs.methods }}
+    steps:
+      - id: m
+        env:
+          METHOD: ${{ inputs.method }}
+          RESUME: ${{ inputs.resume }}
+        run: |
+          if [ -n "$RESUME" ]; then echo 'methods=["resume"]' >> "$GITHUB_OUTPUT"
+          elif [ "$METHOD" = all ]; then echo 'methods=["neat","es","ppo","cma","snap","snap2"]' >> "$GITHUB_OUTPUT"
+          else echo "methods=[\"$METHOD\"]" >> "$GITHUB_OUTPUT"; fi
+
+  train:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        method: ${{ fromJSON(needs.plan.outputs.methods) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Train
+        env:
+          GAME: ${{ inputs.game }}
+          METHOD: ${{ matrix.method }}
+          MINUTES: ${{ inputs.minutes }}
+          RESUME: ${{ inputs.resume }}
+        run: |
+          if [ "$METHOD" = resume ]; then node train.mjs --resume "$RESUME" --minutes "$MINUTES" --out out
+          else node train.mjs --game "$GAME" --method "$METHOD" --minutes "$MINUTES" --out out; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: save-${{ matrix.method }}
+          path: out/*.json
+          if-no-files-found: ignore
+
+  publish:
+    needs: train
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: publish-saves
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: save-*
+          merge-multiple: true
+          path: out
+      - name: Commit the saves
+        run: |
+          mkdir -p saves
+          ls out/*.json >/dev/null 2>&1 || { echo "nothing to publish"; exit 0; }
+          cp out/*.json saves/
+          node train.mjs --index saves
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add saves
+          git commit -m "Trained on GitHub: $(ls out | tr '\n' ' ')"
+          for i in 1 2 3; do git pull --rebase -q && git push && break; sleep 5; done
+      - name: Republish the site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main

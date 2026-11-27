@@ -69,6 +69,7 @@ details[open]>summary{margin-bottom:10px}
 .msg{font-size:12.5px;color:var(--ink-dim);min-height:1.2em}
 .filebtn{background:var(--panel-2);border:1px solid var(--line);border-radius:8px;cursor:pointer;font-size:13px;padding:5px 10px}
 .filebtn:hover{border-color:var(--accent)}
+a.filebtn{color:var(--ink);text-decoration:none}
 select.mini{padding:3px 6px;font-size:12px;margin-left:auto}
 footer{color:var(--ink-dim);font-size:12.5px;text-align:center}
 footer code{font:12px var(--mono);color:var(--ink)}
@@ -136,6 +137,10 @@ footer code{font:12px var(--mono);color:var(--ink)}
   <div class="panel-head"><h2>Saves</h2>
     <label class="filebtn small">Open file<input type="file" id="openFile" accept=".json,application/json" hidden></label></div>
   <div class="saves" id="saveList"></div>
+  <div id="ghBox" hidden>
+    <div class="panel-head" style="margin-top:6px"><h2>Trained on GitHub</h2><a class="filebtn small" id="ghLink" target="_blank" rel="noopener">Train on GitHub ↗</a></div>
+    <div class="saves" id="ghList"></div>
+  </div>
   <div class="msg" id="saveMsg">Saves stay in this browser. Use ⇩ to download one and Open file on another device.</div>
 </section>
 
@@ -326,7 +331,7 @@ const snapshot = m => ({ id: 'save' + Date.now(), run: S.runId, env: S.envId, P:
 const isPerfect = mean => envs[S.envId].maxFitness && mean >= envs[S.envId].maxFitness - 0.5; // the whole population scored the maximum
 function addSave(save, msg) {
   const list = readSaves();
-  if (list.length >= MAX_SAVES) { setSaveMsg(`Perfect average reached, but the folder is full (${MAX_SAVES}). Delete some saves to keep these.`); return; }
+  if (list.length >= MAX_SAVES) { setSaveMsg(`The folder is full (${MAX_SAVES}). Delete some saves first.`); return; }
   list.unshift(save);
   if (writeSaves(list)) setSaveMsg(msg);
   listSaves();
@@ -385,6 +390,28 @@ $('openFile').onchange = async e => {
     listSaves();
   } catch (err) { setSaveMsg('That file is not a save from this page.'); }
 };
+
+/* ---------------- runs trained on GitHub (saves/ in the repo, listed in saves/index.json) ---------------- */
+async function listGitHub() {
+  const m = location.hostname.match(/^([^.]+)\.github\.io$/), repo = location.pathname.split('/').filter(Boolean)[0];
+  if (m && repo) $('ghLink').href = `https://github.com/${m[1]}/${repo}/actions/workflows/train.yml`; else $('ghLink').hidden = true;
+  let list = [];
+  try { const r = await fetch('./saves/index.json', { cache: 'no-store' }); if (r.ok) list = await r.json(); } catch (e) { /* no runs yet */ }
+  $('ghBox').hidden = false;
+  if (!list.length) { $('ghList').innerHTML = '<div class="note">No runs yet. Start one with Train on GitHub: pick a game, method and minutes.</div>'; return; }
+  $('ghList').innerHTML = '';
+  for (const e of list.filter(x => envs[x.env])) {
+    const row = document.createElement('div'), unit = e.method === 'ppo' ? 'update' : 'gen';
+    row.innerHTML = `<span><b>${e.name}</b><br><span class="note"><b class="avg">avg ${e.avg != null ? e.avg.toFixed(0) : '–'}</b> · best ${(e.best ?? 0).toFixed(0)} · ${unit} ${e.gen} · ${e.minutes || '?'} min · ${new Date(e.date).toLocaleString()}</span></span>
+      <span class="bar"><button class="small" data-a="load">Load</button><button class="small" data-a="keep" title="Copy into your saves on this device">Keep</button></span>`;
+    const get = async () => { const r = await fetch('./saves/' + encodeURIComponent(e.file), { cache: 'no-store' }); if (!r.ok) throw new Error(); return r.json(); };
+    row.querySelector('[data-a=load]').onclick = async () => { try { load(await get()); } catch (err) { setSaveMsg('Could not load that run.'); } };
+    row.querySelector('[data-a=keep]').onclick = async () => {
+      try { const sv = await get(); sv.id = 'save' + Date.now(); addSave(sv, `Kept "${sv.name}" in your saves.`); } catch (err) { setSaveMsg('Could not copy that run.'); }
+    };
+    $('ghList').appendChild(row);
+  }
+}
 
 /* ---------------- resume cache: the current session, kept automatically ---------------- */
 const CACHE_KEY = 'eshyperneat-cache';
@@ -663,7 +690,7 @@ function drawChart() {
 
 addEventListener('resize', drawChart);
 if (!resumeCache()) reset();
-listSaves(); drawChart(); requestAnimationFrame(frame);
+listSaves(); listGitHub(); drawChart(); requestAnimationFrame(frame);
 </script>
 </body>
 </html>
