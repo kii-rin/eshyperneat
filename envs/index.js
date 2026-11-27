@@ -2,7 +2,9 @@
 //
 // An environment file exports default { name, inputs, outputs, scoreName, width, height, maxSteps, Game }.
 // Game: new Game(seed); reset() -> inputs array; step(outputs) -> { obs, reward, done };
-//       score (a number shown in the stats); draw(ctx) paints one frame at width x height.
+//       score (a number shown in the stats); draw(ctx, { color }) paints one frame at width x height;
+//       draw(ctx, { agentOnly: true, color }) paints only the player (used to show several winners at once).
+//       color is 0..3 (1st..4th winner). Games with the same seed must play the same level.
 // Keep inputs scaled to about -1..1. Outputs are in -1..1 (tanh).
 import flappyBird from './flappy-bird.js';
 

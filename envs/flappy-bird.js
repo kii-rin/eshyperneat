@@ -41,7 +41,8 @@ class Game {
   }
 
   // ------------------------------------------------------------ drawing
-  draw(c) {
+  draw(c, o = {}) { // o.agentOnly: just the bird (extra birds on one screen); o.color: 0..3 picks its colours
+    if (o.agentOnly) return this.drawBird(c, o.color);
     const t = this.t;
     const sky = c.createLinearGradient(0, 0, 0, FLOOR);
     sky.addColorStop(0, '#050a24'); sky.addColorStop(1, '#16246a');
@@ -61,25 +62,29 @@ class Game {
     c.fillStyle = 'rgba(111,195,255,.18)';
     for (let x = -(t * 3) % 24; x < W; x += 24) c.fillRect(x, FLOOR + 6, 12, 3);
     c.fillStyle = '#6fc3ff'; c.fillRect(0, FLOOR, W, 2);
-    this.drawBird(c);
+    this.drawBird(c, o.color);
     c.font = '600 34px "Chakra Petch", sans-serif'; c.textAlign = 'center';
     c.fillStyle = 'rgba(0,0,0,.35)'; c.fillText(this.score, W / 2 + 2, 52);
     c.fillStyle = '#eaf4ff'; c.fillText(this.score, W / 2, 50); c.textAlign = 'left';
   }
-  drawBird(c) {
+  drawBird(c, k = 0) {
+    const [hi, lo, wingC] = BIRD_COLORS[k % BIRD_COLORS.length];
     c.save(); c.translate(BIRD_X, this.y); c.rotate(Math.max(-0.5, Math.min(1.1, this.vy * 0.08)));
-    c.fillStyle = 'rgba(255,207,112,.18)'; c.beginPath(); c.arc(0, 0, R * 2, 0, 6.283); c.fill();
+    c.fillStyle = lo + '30'; c.beginPath(); c.arc(0, 0, R * 2, 0, 6.283); c.fill();
     const body = c.createRadialGradient(-3, -4, 2, 0, 0, R + 2);
-    body.addColorStop(0, '#ffe7a8'); body.addColorStop(1, '#f5a83c');
+    body.addColorStop(0, hi); body.addColorStop(1, lo);
     c.fillStyle = body; c.beginPath(); c.ellipse(0, 0, R + 2, R, 0, 0, 6.283); c.fill();
     const wing = this.flapT < 6 ? -7 : 3; // wing up right after a flap
-    c.fillStyle = '#e8892a'; c.beginPath(); c.ellipse(-4, 1, 7, 4, wing * 0.12, 0, 6.283); c.fill();
+    c.fillStyle = wingC; c.beginPath(); c.ellipse(-4, 1, 7, 4, wing * 0.12, 0, 6.283); c.fill();
     c.fillStyle = '#fff'; c.beginPath(); c.arc(5, -4, 4.2, 0, 6.283); c.fill();
     c.fillStyle = '#071030'; c.beginPath(); c.arc(6.4, -4, 2, 0, 6.283); c.fill();
     c.fillStyle = '#ff7a52'; c.beginPath(); c.moveTo(10, -1); c.lineTo(18, 2); c.lineTo(10, 5); c.closePath(); c.fill();
     c.restore();
   }
 }
+
+const BIRD_COLORS = [['#ffe7a8', '#f5a83c', '#e8892a'], ['#d6f1ff', '#6fc3ff', '#3a8fd6'],
+  ['#ffd9e5', '#ff7aa2', '#d9507c'], ['#d9ffe6', '#5fe0a0', '#2fae73']]; // gold, blue, pink, green
 
 function hills(c, off, f, base, amp) {
   c.beginPath(); c.moveTo(0, FLOOR);

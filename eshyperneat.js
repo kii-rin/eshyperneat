@@ -15,7 +15,7 @@ export class Neat {
   constructor(P) {
     this.P = P;
     this.innov = new Map(); this.nextInn = 0; this.nextNode = 7; this.split = new Map();
-    this.species = []; this.nextSp = 1; this.thr = 2; this.gen = 0;
+    this.species = []; this.nextSp = 1; this.thr = 2; this.gen = 0; this.extinct = 0; this.info = [];
     this.pop = Array.from({ length: P.pop }, () => this.fresh());
   }
   inn(a, b) {
@@ -110,7 +110,7 @@ export class Neat {
       for (const s of old) s.m = [];
       for (const g of pop) {
         let f = this.species.find(s => Neat.dist(g, s.rep) < this.thr);
-        if (!f) { f = { id: 0, rep: g, m: [], best: -Infinity, stale: 0 }; this.species.push(f); }
+        if (!f) { f = { id: 0, rep: g, m: [], best: -Infinity, stale: 0, born: this.gen }; this.species.push(f); }
         f.m.push(g);
       }
       const n = this.species.filter(s => s.m.length).length;
@@ -125,10 +125,15 @@ export class Neat {
       s.m.sort((a, b) => b.fit - a.fit);
       if (s.m[0].fit > s.best + 1e-9) { s.best = s.m[0].fit; s.stale = 0; } else s.stale++;
     }
+    const range = Math.max(...pop.map(g => g.fit)) - minF || 1; // report, like neat-python's species table
+    this.info = this.species.map(s => ({ id: s.id, age: this.gen - s.born, size: s.m.length, fit: s.m[0].fit,
+      adj: (s.m.reduce((t, g) => t + g.fit, 0) / s.m.length - minF) / range, stag: s.stale, champ: s.m.includes(gbest) }));
+    const before = this.species.length;
     if (this.species.length > 3) {
       const keep = this.species.slice().sort((a, b) => b.m[0].fit - a.m[0].fit).slice(0, 3);
       this.species = this.species.filter(s => s.stale < P.stag || keep.includes(s));
     }
+    this.extinct += before - this.species.length;
     let tot = 0;
     for (const s of this.species) { s.adj = s.m.reduce((t, g) => t + g.fit - minF, 0) / s.m.length + 1e-6; tot += s.adj; }
     const N = P.pop, floor = this.species.length * 2 < N / 2 ? 2 : 0; // every species keeps a foothold
