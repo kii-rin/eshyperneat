@@ -171,7 +171,7 @@ function stopAll() { for (const t of S.all || []) t.worker.terminate(); S.all = 
 function reset(save) {
   if (S.worker) S.worker.terminate();
   S.worker = null; stopAll();
-  if (S.method === 'all') return resetAll();
+  if (S.method === 'all') return resetAll(save && save.mode === 'all' ? save : null);
   S.worker = new Worker('./worker.js', { type: 'module' });
   S.worker.onmessage = onWorker;
   S.worker.onerror = e => { $('gameInfo').textContent = 'worker error: ' + (e.message || 'see console'); };
@@ -203,15 +203,17 @@ function reset(save) {
   newRound(); listSaves();
 }
 /* ---------------- All: every method trains in its own worker ---------------- */
-function resetAll() {
+function resetAll(cache) {
   S.all = ALL.map((method, i) => {
-    const t = { method, i, P: { ...settingsFor(method), ...(S.custom[method] || {}) }, worker: new Worker('./worker.js', { type: 'module' }),
+    const c = cache && cache.tracks.find(x => x.method === method && x.state); // resuming a closed All session
+    const t = { method, i, P: c ? c.P : { ...settingsFor(method), ...(S.custom[method] || {}) }, worker: new Worker('./worker.js', { type: 'module' }),
       champ: null, best: -Infinity, score: 0, secs: 0, hist: [], gen: 0, mean: 0, top: null };
+    if (c) Object.assign(t, { best: c.best ?? -Infinity, score: c.score, secs: c.secs, hist: c.hist, gen: c.gen, mean: c.mean, top: c.top, next: c.top && c.top[0] });
     t.worker.onmessage = e => onAll(t, e.data);
-    t.worker.postMessage({ cmd: 'reset', env: S.envId, P: t.P });
+    t.worker.postMessage(c ? { cmd: 'load', save: { env: S.envId, P: t.P, state: c.state } } : { cmd: 'reset', env: S.envId, P: t.P });
     return t;
   });
-  Object.assign(S, { running: false, lineup: null, pending: null, P: { method: 'all' }, runId: 'run' + Date.now(), saved: false, times: [] });
+  Object.assign(S, { running: false, lineup: null, pending: null, P: { method: 'all' }, runId: cache ? cache.runId : 'run' + Date.now(), saved: false, times: [] });
   brain.net = null; brain.runner = null; $('methodSel').value = 'all'; fillSettings();
   $('tGenName').textContent = 'Training time'; $('tGen').textContent = '0s';
   [['tBest', 0], ['tMean', 1], ['tScore', 2], ['tSpecies', 3]].forEach(([id, i]) => {
@@ -225,6 +227,12 @@ function resetAll() {
   $('brainInfo').textContent = ''; $('gameInfo').textContent = 'press Train';
   $('trainBtn').textContent = 'Train'; $('prog').style.width = '0';
   $('log').textContent = 'All four methods train at the same time, each in its own thread, on the same game. Press Train.'; logStarted = false;
+  if (cache) {
+    for (const t of S.all) if (t.hist.length) $(['tBest', 'tMean', 'tScore', 'tSpecies'][t.i]).innerHTML = `${t.best.toFixed(0)}<small> · avg ${t.mean.toFixed(0)}</small>`;
+    $('tGen').textContent = fmtTime(Math.max(...S.all.map(t => t.secs)));
+    if (S.all.some(t => t.next)) S.lineup = { all: true };
+    $('log').textContent = 'Resumed your last session where you left off. Press Train to continue all four.';
+  }
   newRound(); drawChart(); listSaves();
 }
 const fmtTime = secs => (secs < 90 ? secs.toFixed(0) + 's' : (secs / 60).toFixed(1) + 'm');
@@ -232,7 +240,12 @@ function saveAll(auto) { // ask every worker for its state; stored once all four
   S.allSaving = { auto, got: 0 };
   for (const t of S.all) { t.state = null; t.worker.postMessage({ cmd: 'save', auto }); }
 }
-function storeAll() { // one ordinary save per method, so each can be loaded or deleted on its own
+function storeAll() {
+  if (S.allSaving.auto === 'cache') { // the resume cache, not a snapshot
+    writeCache({ mode: 'all', env: S.envId, runId: S.runId, custom: S.custom, date: Date.now(), tracks: S.all.map(t => ({ method: t.method, P: t.P, state: t.state,
+      best: t.best, score: t.score, secs: t.secs, hist: t.hist, gen: t.gen, mean: t.mean, top: t.top })) });
+    S.allSaving = null; return;
+  } // one ordinary save per method, so each can be loaded or deleted on its own
   const e = envs[S.envId], list = readSaves();
   for (const t of S.all) {
     list.unshift({ id: 'save' + Date.now() + '-' + t.method, run: S.runId, env: S.envId, P: t.P, state: t.state, date: Date.now(), name: `${e.name} · ${mName(t.method)}`, gen: t.gen,
@@ -258,7 +271,7 @@ const env = () => envs[S.envId];
 
 function onWorker(e) {
   const m = e.data;
-  if (m.type === 'state') { store(m); return; }
+  if (m.type === 'state') { if (m.auto === 'cache') writeCache({ mode: 'single', custom: S.custom, ...snapshot(m) }); else store(m); return; }
   if (m.type === 'progress') { $('prog').style.width = (m.f * 100) + '%'; return; }
   if (m.type !== 'gen') return;
   S.gen = m.gen + 1; S.hist.push([m.best, m.mean]);
@@ -273,6 +286,7 @@ function onWorker(e) {
 $('trainBtn').onclick = () => {
   S.running = !S.running;
   for (const w of S.all ? S.all.map(t => t.worker) : [S.worker]) w.postMessage({ cmd: S.running ? 'start' : 'pause' });
+  if (!S.running) cacheNow();
   $('trainBtn').textContent = S.running ? 'Pause' : 'Train';
 };
 $('resetBtn').onclick = () => reset();
@@ -294,10 +308,11 @@ $('saveBtn').onclick = () => {
   if (S.all) { if (!S.allSaving) saveAll(false); return; }
   S.worker.postMessage({ cmd: 'save' });
 };
-function store(m) { // called with the worker's population; overwrites this run's slot
-  const env = envs[S.envId], save = { id: 'save' + Date.now(), run: S.runId, env: S.envId, P: m.P, state: m.state, date: Date.now(),
-    name: `${env.name} · ${settingsFor(m.P.method).name}`, gen: S.gen, hist: S.hist, bestFit: S.bestFit, bestScore: S.bestScore,
-    lineup: S.pending || S.lineup };
+const snapshot = m => ({ id: 'save' + Date.now(), run: S.runId, env: S.envId, P: m.P, state: m.state, date: Date.now(),
+  name: `${envs[S.envId].name} · ${settingsFor(m.P.method).name}`, gen: S.gen, hist: S.hist, bestFit: S.bestFit, bestScore: S.bestScore,
+  lineup: S.pending || S.lineup });
+function store(m) { // called with the worker's population; every Save is a new snapshot
+  const save = snapshot(m);
   const list = readSaves();
   list.unshift(save);
   if (writeSaves(list)) setSaveMsg(`Saved a new snapshot at ${S.method === 'ppo' ? 'update' : 'generation'} ${S.gen}.`);
@@ -347,6 +362,30 @@ $('openFile').onchange = async e => {
     listSaves();
   } catch (err) { setSaveMsg('That file is not a save from this page.'); }
 };
+
+/* ---------------- resume cache: the current session, kept automatically ---------------- */
+const CACHE_KEY = 'eshyperneat-cache';
+function writeCache(c) {
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify(c, (k, v) => (typeof v === 'number' && !Number.isInteger(v) ? +v.toPrecision(6) : v))); }
+  catch (e) { /* storage full: the cache is a convenience, skip it */ }
+}
+function cacheNow() { // ask the worker(s) for their state; it arrives in onWorker / onAll
+  if (S.all) { if (S.all.some(t => t.gen) && !S.allSaving) saveAll('cache'); }
+  else if (S.worker && S.gen) S.worker.postMessage({ cmd: 'save', auto: 'cache' });
+}
+setInterval(() => { if (S.running) cacheNow(); }, 15000);
+document.addEventListener('visibilitychange', () => { if (document.hidden) cacheNow(); }); // switching away or closing
+addEventListener('pagehide', cacheNow);
+function resumeCache() { // on page load: pick up the last session, paused
+  let c = null;
+  try { c = JSON.parse(localStorage.getItem(CACHE_KEY)); } catch (e) { /* no cache */ }
+  if (!c || !envs[c.env]) return false;
+  S.envId = c.env; $('envSel').value = c.env; S.custom = c.custom || {};
+  if (c.mode === 'all') { S.method = 'all'; reset(c); }
+  else { S.method = c.P.method; reset(c); $('log').textContent = `Resumed your last session at ${c.P.method === 'ppo' ? 'update' : 'generation'} ${c.gen}. Press Train to continue.`; }
+  setSaveMsg('Resumed your last session. Saves below are separate snapshots.');
+  return true;
+}
 
 /* ---------------- settings ---------------- */
 const LABELS = { pop: 'Population', episodes: 'Runs per brain', newLevelsEvery: 'New levels every N gens', stag: 'Species stagnation (gens)',
@@ -582,7 +621,8 @@ function drawChart() {
 }
 
 addEventListener('resize', drawChart);
-reset(); listSaves(); drawChart(); requestAnimationFrame(frame);
+if (!resumeCache()) reset();
+listSaves(); drawChart(); requestAnimationFrame(frame);
 </script>
 </body>
 </html>
