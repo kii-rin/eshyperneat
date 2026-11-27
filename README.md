@@ -9,6 +9,13 @@ Evolves neural-network brains right in the browser. Pick the method per run:
   hand-written backprop and Adam. Its log follows Stable-Baselines3.
 - **CMA-ES**: evolves the weights of a fixed network (4-8-8-1), learning which weights to change together.
   Strong on small networks; its log follows pycma.
+- **SNAP** (ours): Self-tuning NEAT with Adaptive Pruning. Networks start as reflexes and grow or shrink, with no
+  crossover. Each brain carries its own mutation step size; children of top brains change little, weak or stuck
+  lineages explore more; a safe-mutation check shrinks any change that would make a child act too differently from
+  its parent; an energy cost per neuron, link, cross-half link and path step keeps brains small; hidden neurons live
+  in two halves with a mirror mutation (gene duplication); brains compete only with neighbours on a ring.
+  On Flappy Bird (same 8,000 brain tests each) its average was ~440-480 vs ~270-325 for NEAT and ~340-440 for CMA-ES,
+  with 2-3 link brains.
 - **All (compare)**: trains every method at once, each in its own thread, and plots their best score
   against training time. Each method's current best flies the same level in its own colour.
 
@@ -28,6 +35,7 @@ Run it locally with any static server:
 ## Files
 
 - `eshyperneat.js`: NEAT, the quadtree substrate search for ES-HyperNEAT, settings for both, and the brain (`Net`).
+- `snap.js`: SNAP, our own method (see above).
 - `cmaes.js`: CMA-ES (Hansen's standard settings, Jacobi eigen-decomposition).
 - `ppo.js`: PPO (actor-critic network, GAE, clipped objective, Adam).
 - `worker.js`: runs training in a Web Worker so the page stays smooth. Levels (pipe layouts) change every `newLevelsEvery` generations.

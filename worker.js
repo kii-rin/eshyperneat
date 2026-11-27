@@ -2,8 +2,9 @@
 import { Neat, makeNet, settingsFor } from './eshyperneat.js';
 import { PPO } from './ppo.js';
 import { CMAES } from './cmaes.js';
+import { SNAP } from './snap.js';
 
-const SOLO = { ppo: PPO, cma: CMAES }; // trainers with their own next() step
+const SOLO = { ppo: PPO, cma: CMAES, snap: SNAP }; // trainers with their own next() step
 import envs from './envs/index.js';
 
 let neat = null, env = null, P = null, running = false, busy = false;
@@ -61,7 +62,7 @@ async function loop() {
   busy = true;
   while (running) {
     const t0 = performance.now(), n = neat, progress = async f => { postMessage({ type: 'progress', f }); await tick(); };
-    if (n instanceof PPO || n instanceof CMAES) { // one update / generation per report
+    if (n instanceof PPO || n instanceof CMAES || n instanceof SNAP) { // one update / generation per report
       const res = await n.next(progress, playEpisode);
       if (n === neat) postMessage({ type: 'gen', ...res, time: (performance.now() - t0) / 1000 });
     } else {

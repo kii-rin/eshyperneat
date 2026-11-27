@@ -1,4 +1,4 @@
-// NEAT and ES-HyperNEAT in plain JavaScript (PPO lives in ppo.js). Runs in the browser; no build step.
+// NEAT and ES-HyperNEAT in plain JavaScript (PPO: ppo.js, CMA-ES: cmaes.js, SNAP: snap.js). Runs in the browser; no build step.
 //  NEAT:         the genome is the brain itself.
 //  ES-HyperNEAT: NEAT evolves a CPPN (a pattern); a quadtree search over it places the neurons and links.
 export const C_IN = 6, C_OUT = 6; // CPPN inputs 0..5 = x1 y1 x2 y2 distance bias; node 6 is the output
@@ -13,6 +13,11 @@ export const METHODS = {
     initDepth: 2, maxDepth: 3, varThr: 0.03, bandThr: 0.2, iter: 1, wScale: 3, direct: true, maxHidden: 120 },
   // PPO (ppo.js): hidden = neurons per layer (2 layers), steps = frames played per update, batch = minibatch size,
   // gamma = how far ahead it cares, lambda = advantage smoothing, clip = how far one update may move the policy.
+  // SNAP (snap.js): our own method. radius = neighbours on each side that a brain competes with, sigma0 = starting
+  // step size, safeDiv = how much a child may act differently from its parent, cost* = energy per neuron / link /
+  // link crossing halves / extra path step.
+  snap: { name: 'SNAP', pop: 100, episodes: 3, newLevelsEvery: 10, radius: 2, sigma0: 0.5, safeDiv: 0.1,
+    addLink: 0.1, addNode: 0.03, delLink: 0.05, mirror: 0.02, costNode: 0.3, costLink: 0.1, costCross: 0.2, costPath: 0.3 },
   // CMA-ES (cmaes.js): evolves the weights of a fixed net. pop 0 = the standard size for the net (4 + 3 ln n).
   cma: { name: 'CMA-ES', hidden: 8, pop: 0, sigma0: 0.5, episodes: 3, newLevelsEvery: 10 },
   ppo: { name: 'PPO', hidden: 16, lr: 0.001, steps: 2048, epochs: 10, batch: 64, gamma: 0.99, lambda: 0.95, clip: 0.2, entCoef: 0, logStd0: 0 },
@@ -382,7 +387,7 @@ export class Net {
     this.val = new Float64Array(d.n);
     this.tmp = new Float64Array(d.n);
   }
-  data() { return { n: this.n, nIn: this.nIn, nOut: this.nOut, edges: this.edges, groups: this.groups, pos: this.pos, nHid: this.nHid, linearOut: this.linearOut }; }
+  data() { return { n: this.n, nIn: this.nIn, nOut: this.nOut, edges: this.edges, groups: this.groups, pos: this.pos, nHid: this.nHid, linearOut: this.linearOut, halves: this.halves }; }
   reset() { this.val.fill(0); }
   step(x) {
     const v = this.val, t = this.tmp;
