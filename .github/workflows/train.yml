@@ -1,6 +1,8 @@
 # Train on GitHub's computers instead of your phone.
-# Actions tab -> Train -> Run workflow: pick a game, a method (or all) and minutes.
-# The result is committed to saves/ and the site is republished; open the page, Saves -> Trained on GitHub -> Load.
+# Actions tab -> Train -> Run workflow: pick a game, a method (or all) and minutes per round.
+# With "keep running", each round starts the next one from where it stopped, until you press Cancel on the run.
+# Cancel saves first. Progress is pushed to the 'live' branch every 5 minutes; the page shows it under On GitHub.
+# Finished rounds are committed to saves/ (each round replaces the save it continued from).
 name: Train
 
 on:
@@ -17,11 +19,15 @@ on:
         options: [snap, snap2, neat, es, ppo, cma, all]
         default: snap
       minutes:
-        description: Minutes to train (1-340)
+        description: Minutes per round (1-340)
         type: number
-        default: 20
+        default: 330
+      keep_running:
+        description: Keep running (start the next round automatically until cancelled)
+        type: boolean
+        default: true
       resume:
-        description: Optional - a file in saves/ to continue (its game and method are used)
+        description: Optional - file(s) in saves/ to continue, comma separated (their game and method are used)
         type: string
         required: false
 
@@ -33,25 +39,26 @@ jobs:
   plan:
     runs-on: ubuntu-latest
     outputs:
-      methods: ${{ steps.m.outputs.methods }}
+      entries: ${{ steps.m.outputs.entries }}
     steps:
       - id: m
         env:
           METHOD: ${{ inputs.method }}
           RESUME: ${{ inputs.resume }}
         run: |
-          if [ -n "$RESUME" ]; then echo 'methods=["resume"]' >> "$GITHUB_OUTPUT"
-          elif [ "$METHOD" = all ]; then echo 'methods=["neat","es","ppo","cma","snap","snap2"]' >> "$GITHUB_OUTPUT"
-          else echo "methods=[\"$METHOD\"]" >> "$GITHUB_OUTPUT"; fi
+          if [ -n "$RESUME" ]; then
+            echo "entries=$(echo "$RESUME" | tr -d ' ' | jq -Rc 'split(",") | map(select(length > 0) | "file:" + .)')" >> "$GITHUB_OUTPUT"
+          elif [ "$METHOD" = all ]; then echo 'entries=["neat","es","ppo","cma","snap","snap2"]' >> "$GITHUB_OUTPUT"
+          else echo "entries=[\"$METHOD\"]" >> "$GITHUB_OUTPUT"; fi
 
   train:
     needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 355
     strategy:
       fail-fast: false
       matrix:
-        method: ${{ fromJSON(needs.plan.outputs.methods) }}
+        entry: ${{ fromJSON(needs.plan.outputs.entries) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -60,22 +67,29 @@ jobs:
       - name: Train
         env:
           GAME: ${{ inputs.game }}
-          METHOD: ${{ matrix.method }}
+          ENTRY: ${{ matrix.entry }}
           MINUTES: ${{ inputs.minutes }}
-          RESUME: ${{ inputs.resume }}
         run: |
-          if [ "$METHOD" = resume ]; then node train.mjs --resume "$RESUME" --minutes "$MINUTES" --out out
-          else node train.mjs --game "$GAME" --method "$METHOD" --minutes "$MINUTES" --out out; fi
+          mkdir -p out live
+          ( while sleep 300; do tools/push-live.sh live/live.json; done ) & PUSHER=$!
+          if [[ "$ENTRY" == file:* ]]; then node train.mjs --resume "${ENTRY#file:}" --minutes "$MINUTES" --out out --live live/live.json &
+          else node train.mjs --game "$GAME" --method "$ENTRY" --minutes "$MINUTES" --out out --live live/live.json & fi
+          NODE=$!
+          trap 'kill -INT $NODE 2>/dev/null; wait $NODE; kill $PUSHER 2>/dev/null; tools/push-live.sh live/live.json' INT TERM
+          STATUS=0; wait $NODE || STATUS=$?
+          kill $PUSHER 2>/dev/null
+          tools/push-live.sh live/live.json
+          exit $STATUS
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: save-${{ matrix.method }}
+          name: save-${{ strategy.job-index }}
           path: out/*.json
           if-no-files-found: ignore
 
   publish:
-    needs: train
-    if: ${{ !cancelled() }}
+    needs: [plan, train]
+    if: ${{ always() && needs.plan.result == 'success' }}
     runs-on: ubuntu-latest
     concurrency:
       group: publish-saves
@@ -91,17 +105,32 @@ jobs:
           merge-multiple: true
           path: out
       - name: Commit the saves
+        id: commit
         run: |
-          mkdir -p saves
           ls out/*.json >/dev/null 2>&1 || { echo "nothing to publish"; exit 0; }
-          cp out/*.json saves/
-          node train.mjs --index saves
+          node train.mjs --publish out
+          echo "files=$(cat out/published.txt)" >> "$GITHUB_OUTPUT"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add saves
-          git commit -m "Trained on GitHub: $(ls out | tr '\n' ' ')"
+          git add -A saves
+          git commit -m "Trained on GitHub: $(cat out/published.txt)"
           for i in 1 2 3; do git pull --rebase -q && git push && break; sleep 5; done
+      - name: Squash the live branch (keeps it small)
+        run: |
+          git fetch -q --depth 1 origin live || exit 0
+          dir=$(mktemp -d); git worktree add -q --detach "$dir" FETCH_HEAD
+          cd "$dir" && git checkout -q --orphan squashed && git add -A && git commit -qm "live (squashed)" && git push -qf origin HEAD:refs/heads/live || true
       - name: Republish the site
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run pages.yml --ref main
+        run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/pages.yml/dispatches" -f ref=main
+      - name: Next round
+        if: ${{ inputs.keep_running && needs.train.result == 'success' && steps.commit.outputs.files != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FILES: ${{ steps.commit.outputs.files }}
+          MINUTES: ${{ inputs.minutes }}
+          GAME: ${{ inputs.game }}
+        run: |
+          gh api -X POST "repos/${{ github.repository }}/actions/workflows/train.yml/dispatches" -f ref=main \
+            -f "inputs[game]=$GAME" -f "inputs[method]=snap" -f "inputs[minutes]=$MINUTES" -f "inputs[keep_running]=true" -f "inputs[resume]=$FILES"

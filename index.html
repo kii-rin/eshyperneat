@@ -65,6 +65,7 @@ details[open]>summary{margin-bottom:10px}
 .saves>div{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--panel-2);border-radius:8px;padding:7px 10px;flex-wrap:wrap}
 .saves b{font-weight:600;font-size:14px}
 .saves .avg{color:var(--warn);font:500 12.5px var(--mono)}
+.live{color:var(--ok,#5fe0a0);font:normal 11px var(--mono);margin-left:6px}
 .tag{font:normal 11px var(--mono);color:var(--accent);margin-left:6px}
 .msg{font-size:12.5px;color:var(--ink-dim);min-height:1.2em}
 .filebtn{background:var(--panel-2);border:1px solid var(--line);border-radius:8px;cursor:pointer;font-size:13px;padding:5px 10px}
@@ -133,14 +134,18 @@ footer code{font:12px var(--mono);color:var(--ink)}
   <pre id="log">Press Train. Each generation prints a report here, like neat-python.</pre>
 </section>
 
+<section class="panel" id="ghBox" hidden>
+  <div class="panel-head"><h2>On GitHub</h2><a class="filebtn small" id="ghLink" target="_blank" rel="noopener">Start / stop ↗</a></div>
+  <div class="msg" id="ghStatus">Checking…</div>
+  <div class="saves" id="ghLive"></div>
+  <div class="note" style="margin-top:4px">Finished rounds</div>
+  <div class="saves" id="ghList"></div>
+</section>
+
 <section class="panel">
   <div class="panel-head"><h2>Saves</h2>
     <label class="filebtn small">Open file<input type="file" id="openFile" accept=".json,application/json" hidden></label></div>
   <div class="saves" id="saveList"></div>
-  <div id="ghBox" hidden>
-    <div class="panel-head" style="margin-top:6px"><h2>Trained on GitHub</h2><a class="filebtn small" id="ghLink" target="_blank" rel="noopener">Train on GitHub ↗</a></div>
-    <div class="saves" id="ghList"></div>
-  </div>
   <div class="msg" id="saveMsg">Saves stay in this browser. Use ⇩ to download one and Open file on another device.</div>
 </section>
 
@@ -180,6 +185,7 @@ function fit(cv, aspect) {
 /* ---------------- training (web worker) ---------------- */
 function stopAll() { for (const t of S.all || []) t.worker.terminate(); S.all = null; }
 function reset(save) {
+  S.watching = null;
   if (S.worker) S.worker.terminate();
   S.worker = null; stopAll();
   if (S.method === 'all') return resetAll(save && save.mode === 'all' ? save : null);
@@ -301,6 +307,7 @@ function onWorker(e) {
   if (!S.perfectSaved && isPerfect(m.mean)) { S.perfectSaved = true; S.worker.postMessage({ cmd: 'save', auto: 'perfect' }); } // once per run
 }
 $('trainBtn').onclick = () => {
+  if (S.watching) { $('log').textContent = 'This is a live view of training on GitHub. Press New to train on this device instead.'; return; }
   S.running = !S.running;
   for (const w of S.all ? S.all.map(t => t.worker) : [S.worker]) w.postMessage({ cmd: S.running ? 'start' : 'pause' });
   if (!S.running) cacheNow();
@@ -393,17 +400,49 @@ $('openFile').onchange = async e => {
 };
 
 /* ---------------- runs trained on GitHub (saves/ in the repo, listed in saves/index.json) ---------------- */
-async function listGitHub() {
+const GH = (() => { // which repository this page belongs to (or ?repo=owner/name)
+  const q = new URLSearchParams(location.search).get('repo');
+  if (q && /^[\w.-]+\/[\w.-]+$/.test(q)) return q;
   const m = location.hostname.match(/^([^.]+)\.github\.io$/), repo = location.pathname.split('/').filter(Boolean)[0];
-  if (m && repo) $('ghLink').href = `https://github.com/${m[1]}/${repo}/actions/workflows/train.yml`; else $('ghLink').hidden = true;
-  let list = [];
-  try { const r = await fetch('./saves/index.json', { cache: 'no-store' }); if (r.ok) list = await r.json(); } catch (e) { /* no runs yet */ }
+  return m && repo ? `${m[1]}/${repo}` : null;
+})();
+const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 90 ? m + ' min ago' : (m / 60).toFixed(1) + ' h ago'; };
+const dur = mins => (mins < 90 ? Math.round(mins) + ' min' : (mins / 60).toFixed(1) + ' h');
+let ghLive = {};
+async function listGitHub() {
   $('ghBox').hidden = false;
-  if (!list.length) { $('ghList').innerHTML = '<div class="note">No runs yet. Start one with Train on GitHub: pick a game, method and minutes.</div>'; return; }
+  if (GH) $('ghLink').href = `https://github.com/${GH}/actions/workflows/train.yml`; else $('ghLink').hidden = true;
+  // is it training right now? (public API, no sign-in)
+  if (GH) {
+    try {
+      const r = await fetch(`https://api.github.com/repos/${GH}/actions/workflows/train.yml/runs?per_page=1`), run = r.ok && (await r.json()).workflow_runs[0];
+      if (!run) $('ghStatus').textContent = 'Not training. Tap Start / stop, then Run workflow.';
+      else if (run.status !== 'completed') $('ghStatus').innerHTML = `<b class="live">● training</b> for ${dur((Date.now() - Date.parse(run.run_started_at)) / 60000)} · <a href="${run.html_url}" target="_blank" rel="noopener">open run ↗</a> (Cancel there to stop; it saves first)`;
+      else $('ghStatus').innerHTML = `Not training · last round ${run.conclusion} ${ago(Date.parse(run.updated_at))} · <a href="${run.html_url}" target="_blank" rel="noopener">open ↗</a>`;
+    } catch (e) { $('ghStatus').textContent = 'Could not reach GitHub.'; }
+    // live progress, pushed by the training jobs to the 'live' branch
+    const got = await Promise.all(ALL.map(m => fetch(`https://raw.githubusercontent.com/${GH}/live/${m}.json`, { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null)).catch(() => null)));
+    ghLive = {};
+    $('ghLive').innerHTML = '';
+    for (const e of got.filter(e => e && envs[e.game]).sort((a, b) => b.updated - a.updated)) {
+      ghLive[e.method] = e;
+      const fresh = e.running && Date.now() - e.updated < 15 * 60000, unit = e.method === 'ppo' ? 'update' : 'gen', row = document.createElement('div');
+      row.innerHTML = `<span><b>${e.name}</b>${fresh ? '<i class="live">● live</i>' : ''}<br><span class="note"><b class="avg">avg ${e.avg != null ? e.avg.toFixed(0) : '–'}</b> · best ${(e.best ?? 0).toFixed(0)} · ${unit} ${e.gen} · trained ${dur(e.minutes)} · updated ${ago(e.updated)}</span></span>
+        <span class="bar"><button class="small" data-a="watch">${S.watching === e.method ? 'Watching' : 'Watch'}</button></span>`;
+      row.querySelector('[data-a=watch]').onclick = () => watchLive(e);
+      $('ghLive').appendChild(row);
+    }
+    if (S.watching && ghLive[S.watching]) showLive(ghLive[S.watching]); // keep the watched run current
+  } else $('ghStatus').textContent = 'Live view works on the published page (github.io).';
+  // finished rounds, committed to saves/
+  let list = [];
+  try { const r = await fetch('./saves/index.json', { cache: 'no-store' }); if (r.ok) list = await r.json(); } catch (e) { /* none yet */ }
+  if (!list.length) { $('ghList').innerHTML = '<div class="note">None yet.</div>'; return; }
   $('ghList').innerHTML = '';
   for (const e of list.filter(x => envs[x.env])) {
     const row = document.createElement('div'), unit = e.method === 'ppo' ? 'update' : 'gen';
-    row.innerHTML = `<span><b>${e.name}</b><br><span class="note"><b class="avg">avg ${e.avg != null ? e.avg.toFixed(0) : '–'}</b> · best ${(e.best ?? 0).toFixed(0)} · ${unit} ${e.gen} · ${e.minutes || '?'} min · ${new Date(e.date).toLocaleString()}</span></span>
+    row.innerHTML = `<span><b>${e.name}</b><br><span class="note"><b class="avg">avg ${e.avg != null ? e.avg.toFixed(0) : '–'}</b> · best ${(e.best ?? 0).toFixed(0)} · ${unit} ${e.gen} · ${dur(e.minutes || 0)} · ${new Date(e.date).toLocaleString()}</span></span>
       <span class="bar"><button class="small" data-a="load">Load</button><button class="small" data-a="keep" title="Copy into your saves on this device">Keep</button></span>`;
     const get = async () => { const r = await fetch('./saves/' + encodeURIComponent(e.file), { cache: 'no-store' }); if (!r.ok) throw new Error(); return r.json(); };
     row.querySelector('[data-a=load]').onclick = async () => { try { load(await get()); } catch (err) { setSaveMsg('Could not load that run.'); } };
@@ -413,6 +452,21 @@ async function listGitHub() {
     $('ghList').appendChild(row);
   }
 }
+function watchLive(e) { // watch GitHub's current best brains play here; nothing trains on this device
+  S.envId = e.game; $('envSel').value = e.game; S.method = e.method;
+  reset(); S.watching = e.method; showLive(e);
+  $('log').textContent = `Watching ${e.name} training on GitHub. It refreshes every 2 minutes. Press New to train on this device instead.`;
+  $('gameInfo').textContent = 'live from GitHub'; listGitHub();
+}
+function showLive(e) {
+  if (!e.lineup) return;
+  Object.assign(S, { gen: e.gen, hist: e.hist, bestFit: e.best, bestScore: e.bestScore || 0, pending: e.lineup });
+  $('tGen').textContent = e.gen; $('tBest').textContent = (e.best ?? 0).toFixed(1); $('tMean').textContent = e.avg != null ? e.avg.toFixed(1) : '–';
+  $('tScore').textContent = e.bestScore || 0;
+  if (!S.lineup) newRound();
+  drawChart();
+}
+setInterval(() => { if (!document.hidden) listGitHub(); }, 120000);
 
 /* ---------------- resume cache: the current session, kept automatically ---------------- */
 const CACHE_KEY = 'eshyperneat-cache';
@@ -421,6 +475,7 @@ function writeCache(c) {
   catch (e) { /* storage full: the cache is a convenience, skip it */ }
 }
 function cacheNow() { // ask the worker(s) for their state; it arrives in onWorker / onAll
+  if (S.watching) return;
   if (S.all) { if (S.all.some(t => t.gen) && !S.allSaving) saveAll('cache'); }
   else if (S.worker && S.gen) S.worker.postMessage({ cmd: 'save', auto: 'cache' });
 }

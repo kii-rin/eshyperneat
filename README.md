@@ -37,10 +37,13 @@ GitHub Actions publishes the site to GitHub Pages on every push to `main`
 
 ## Train on GitHub (no battery needed)
 
-Actions tab -> **Train** -> Run workflow: pick a game, a method (or `all`) and how many minutes (up to 340).
-GitHub trains with `train.mjs` (the same code, run by Node), commits the result to `saves/`, and republishes the site.
-On the page, Saves -> **Trained on GitHub** -> Load to watch it, Keep to copy it to your device, and Train to continue
-in the browser. To continue on GitHub instead, run the workflow with `resume` set to a file name from `saves/`.
+Actions tab -> **Train** -> Run workflow: pick a game, a method (or `all`) and minutes per round (up to 340).
+With **keep running** (on by default) each round starts the next one from where it stopped, until you press
+**Cancel** on the run; cancelling saves first. While it trains, progress and the current best brains are pushed to
+the `live` branch every 5 minutes. On the page, **On GitHub** shows whether it is training, each method's live
+progress (**Watch** plays GitHub's current best brains here; nothing trains on the phone), and finished rounds
+(**Load** to continue in the browser, **Keep** to copy to your device). Each round's save replaces the one it
+continued from, so `saves/` holds the latest of each run. To continue an old save, put its file name in `resume`.
 
     node train.mjs --game car-racing --method snap --minutes 20     # the same thing on any computer with Node
 
@@ -56,6 +59,7 @@ Run it locally with any static server:
 - `cmaes.js`: CMA-ES (Hansen's standard settings, Jacobi eigen-decomposition).
 - `ppo.js`: PPO (actor-critic network, GAE, clipped objective, Adam).
 - `train.mjs`: headless training for GitHub Actions (`.github/workflows/train.yml`) or any computer with Node.
+- `tools/push-live.sh`: pushes live snapshots to the `live` branch during GitHub training.
 - `worker.js`: runs training in a Web Worker so the page stays smooth. Levels (pipe layouts) change every `newLevelsEvery` generations.
 - `index.html`: the page: champion replay, live brain, stats, fitness curve.
 - `envs/`: one file per game. `envs/index.js` lists them.

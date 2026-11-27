@@ -3,6 +3,8 @@
 //
 //   node train.mjs --game flappy-bird --method snap --minutes 20 [--resume saves/<file>.json] [--out out]
 //   node train.mjs --index saves          (rebuilds saves/index.json, the list the page shows)
+// --live <file>: also write a small live snapshot (progress + current best brains) every 2 minutes, for the page.
+// Stopping (Ctrl-C, or Cancel on GitHub) saves first.
 import fs from 'node:fs';
 import path from 'node:path';
 import envs from './envs/index.js';
@@ -17,8 +19,8 @@ const SOLO = { ppo: PPO, cma: CMAES, snap: SNAP, snap2: SNAP2 };
 const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, all) => (v.startsWith('--') ? [...a, [v.slice(2), all[i + 1] && !all[i + 1].startsWith('--') ? all[i + 1] : '']] : a), []));
 const round = (k, v) => (typeof v === 'number' && !Number.isInteger(v) ? +v.toPrecision(6) : v);
 
-if ('index' in args) { // list of saves for the page
-  const dir = args.index || 'saves', list = [];
+function buildIndex(dir) {
+  const list = [];
   for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
     if (!f.endsWith('.json') || f === 'index.json') continue;
     try {
@@ -29,6 +31,19 @@ if ('index' in args) { // list of saves for the page
   list.sort((a, b) => b.date - a.date);
   fs.writeFileSync(path.join(dir, 'index.json'), JSON.stringify(list, round, 1));
   console.log(`index: ${list.length} saves`);
+}
+if ('index' in args) { buildIndex(args.index || 'saves'); process.exit(0); }
+if ('publish' in args) { // --publish <dir>: move new saves into saves/, replacing the save each one continued from
+  const src = args.publish || 'out', names = [];
+  fs.mkdirSync('saves', { recursive: true });
+  for (const f of fs.existsSync(src) ? fs.readdirSync(src) : []) {
+    if (!f.endsWith('.json')) continue;
+    const sv = JSON.parse(fs.readFileSync(path.join(src, f), 'utf8'));
+    if (sv.from && sv.from !== f && fs.existsSync(path.join('saves', path.basename(sv.from)))) fs.rmSync(path.join('saves', path.basename(sv.from)));
+    fs.copyFileSync(path.join(src, f), path.join('saves', f)); names.push(f);
+  }
+  buildIndex('saves');
+  fs.writeFileSync(path.join(src, 'published.txt'), names.join(','));
   process.exit(0);
 }
 
@@ -46,19 +61,33 @@ const trainer = resume ? (SOLO[method] ? SOLO[method].fromJSON(resume.state || r
   : (SOLO[method] ? new SOLO[method](P, env) : newNeat(P, env));
 const hist = resume ? resume.hist.slice() : [];
 let bestFit = resume ? resume.bestFit ?? -Infinity : -Infinity, bestScore = resume ? resume.bestScore || 0 : 0, lineup = resume ? resume.lineup : null, gen = resume ? resume.gen : 0;
-const id = 'gh-' + Date.now(), outDir = args.out || 'out', file = `${game}-${method}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`;
+const t0 = Date.now(), id = 'gh-' + t0, outDir = args.out || 'out', file = `${game}-${method}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`;
 fs.mkdirSync(outDir, { recursive: true });
 const unit = method === 'ppo' ? 'update' : 'gen', rows = [];
 console.log(`${env.name} · ${METHODS[method].name} · ${minutes} min${resume ? ` · resuming ${args.resume} at ${unit} ${gen}` : ''}`);
 
+function live(running) { // small: progress and the current best brains, for watching (not for resuming)
+  if (!args.live) return;
+  const step = Math.max(1, Math.ceil(hist.length / 300)), h = hist.filter((_, i) => i % step === 0 || i === hist.length - 1);
+  fs.writeFileSync(args.live, JSON.stringify({ game, method, name: `${env.name} · ${METHODS[method].name}`, running, updated: Date.now(),
+    started: t0, minutes: (resume?.minutes || 0) + (Date.now() - t0) / 60000, gen, best: bestFit, avg: hist.length ? hist.at(-1)[1] : null,
+    bestScore, scoreName: env.scoreName, hist: h, lineup, file }, round));
+}
 function write() {
-  const sv = { id, run: resume ? resume.run || resume.id : id, env: game, P, state: trainer.toJSON(), date: Date.now(), minutes: (resume?.minutes || 0) + minutes,
+  const sv = { id, run: resume ? resume.run || resume.id : id, from: resume ? path.basename(args.resume) : undefined, env: game, P, state: trainer.toJSON(), date: Date.now(), minutes: (resume?.minutes || 0) + minutes,
     name: `${env.name} · ${METHODS[method].name} · GitHub`, gen, hist, bestFit, bestScore, lineup };
   fs.writeFileSync(path.join(outDir, file), JSON.stringify(sv, round));
 }
 
-const t0 = Date.now(), end = t0 + minutes * 60000;
-let lastSave = t0, lastPrint = 0;
+let stopping = false;
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { // cancelled: keep the progress
+  if (stopping) return;
+  stopping = true;
+  console.log(`stopping (${sig}): saving at ${unit} ${gen}`);
+  write(); live(false); process.exit(0);
+});
+const end = t0 + minutes * 60000;
+let lastSave = t0, lastPrint = 0, lastLive = 0;
 while (Date.now() < end) {
   const res = SOLO[method] ? await trainer.next(null, playEpisode) : await generation(trainer, env, P);
   if (!SOLO[method]) trainer.epoch();
@@ -70,8 +99,10 @@ while (Date.now() < end) {
     console.log(line); rows.push([((Date.now() - t0) / 60000).toFixed(1), gen, res.best.toFixed(1), res.mean.toFixed(1), res.score]);
   }
   if (Date.now() - lastSave > 5 * 60000) { write(); lastSave = Date.now(); } // checkpoint, in case the job is stopped
+  if (Date.now() - lastLive > 2 * 60000) { live(true); lastLive = Date.now(); }
+  await new Promise(r => setImmediate(r)); // let a stop signal through
 }
-write();
+write(); live(false);
 console.log(`done: ${unit} ${gen}, best ever ${bestFit.toFixed(1)}, average now ${hist.at(-1)[1].toFixed(1)} -> ${path.join(outDir, file)}`);
 if (process.env.GITHUB_STEP_SUMMARY) { // a table on the run's page
   const pick = rows.filter((r, i) => i % Math.max(1, Math.ceil(rows.length / 15)) === 0 || i === rows.length - 1);
