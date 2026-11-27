@@ -74,7 +74,7 @@ function live(running) { // small: progress and the current best brains, for wat
     bestScore, scoreName: env.scoreName, hist: h, lineup, file }, round));
 }
 function write() {
-  const sv = { id, run: resume ? resume.run || resume.id : id, from: resume ? path.basename(args.resume) : undefined, env: game, P, state: trainer.toJSON(), date: Date.now(), minutes: (resume?.minutes || 0) + minutes,
+  const sv = { id, run: resume ? resume.run || resume.id : id, from: resume ? path.basename(args.resume) : undefined, env: game, P, state: trainer.toJSON(), date: Date.now(), minutes: +((resume?.minutes || 0) + (Date.now() - t0) / 60000).toFixed(1), // time actually trained
     name: `${env.name} · ${METHODS[method].name} · GitHub`, gen, hist, bestFit, bestScore, lineup };
   fs.writeFileSync(path.join(outDir, file), JSON.stringify(sv, round));
 }
