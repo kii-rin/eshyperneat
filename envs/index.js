@@ -9,7 +9,9 @@
 // Optional: method: 'es' opens the game with ES-HyperNEAT (default is NEAT). Pick it for many inputs laid out in space.
 // Keep inputs scaled to about -1..1. Outputs are in -1..1 (tanh).
 import flappyBird from './flappy-bird.js';
+import lunarLander from './lunar-lander.js';
 
 export default {
   'flappy-bird': flappyBird,
+  'lunar-lander': lunarLander,
 };

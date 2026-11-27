@@ -42,6 +42,12 @@ Run it locally with any static server:
 - `index.html`: the page: champion replay, live brain, stats, fitness curve.
 - `envs/`: one file per game. `envs/index.js` lists them.
 
+## Games
+
+- **Flappy Bird**: 4 inputs, 1 output (flap). A perfect run scores 515.
+- **Lunar Lander**: 8 inputs (position, speed, tilt, spin, leg contacts), 2 outputs (main and side engines). Own physics,
+  scored like Gymnasium's LunarLanderContinuous: ~200 means solved.
+
 ## Add a game
 
 Copy `envs/flappy-bird.js`, change it, and add one line to `envs/index.js`. A game file exports:

@@ -78,7 +78,7 @@ footer code{font:12px var(--mono);color:var(--ink)}
 <header>
   <div>
     <h1>ES-HyperNEAT <small>lite</small></h1>
-    <p>Trains brains right in your browser with NEAT, ES-HyperNEAT, PPO or CMA-ES. Nothing to install.</p>
+    <p>Trains brains right in your browser with NEAT, ES-HyperNEAT, PPO, CMA-ES or our own SNAP. Nothing to install.</p>
   </div>
   <div class="bar">
     <select id="envSel" aria-label="Environment"></select>
@@ -575,7 +575,8 @@ function brainPts(net, w, h, mx, my) {
   return pts;
 }
 function layoutBrain(w, h, d) {
-  const net = brain.net, ni = net.nIn + 1, pts = brainPts(net, w, h, 62, 16), L = brain.layer;
+  const longest = Math.max(4, ...[...brain.inL, ...brain.outL].map(l => (l || '').length)); // room for the labels
+  const net = brain.net, ni = net.nIn + 1, pts = brainPts(net, w, h, Math.min(w * 0.22, 18 + longest * 6.8), 16), L = brain.layer;
   L.width = Math.round(w * d); L.height = Math.round(h * d);
   const c = L.getContext('2d'); c.setTransform(d, 0, 0, d, 0, 0); c.lineCap = 'round';
   if (net.halves) { // SNAP: the two halves, with a faint midline between them
