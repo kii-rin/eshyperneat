@@ -3,37 +3,17 @@
 //
 //   node train.mjs --game flappy-bird --method snap --minutes 20 [--resume saves/<file>.json] [--out out]
 //   node train.mjs --index saves          (rebuilds saves/index.json, the list the page shows)
+//   node train.mjs --publish out          (moves new saves into saves/, replacing the save each one continued from)
 // --live <file>: also write a small live snapshot (progress + current best brains) every 2 minutes, for the page.
-// Stopping (Ctrl-C, or Cancel on GitHub) saves first.
+// Stopping (Ctrl-C, or Cancel on GitHub) saves first. To train on your own PC with the page, use server.mjs.
 import fs from 'node:fs';
 import path from 'node:path';
-import envs from './envs/index.js';
-import { settingsFor, Neat, METHODS } from './eshyperneat.js';
-import { generation, newNeat, playEpisode } from './worker.js';
-import { PPO } from './ppo.js';
-import { CMAES } from './cmaes.js';
-import { SNAP } from './snap.js';
-import { SNAP2 } from './snap2.js';
+import { Session, buildIndex, round } from './session.mjs';
 
-const SOLO = { ppo: PPO, cma: CMAES, snap: SNAP, snap2: SNAP2 };
 const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, all) => (v.startsWith('--') ? [...a, [v.slice(2), all[i + 1] && !all[i + 1].startsWith('--') ? all[i + 1] : '']] : a), []));
-const round = (k, v) => (typeof v === 'number' && !Number.isInteger(v) ? +v.toPrecision(6) : v);
 
-function buildIndex(dir) {
-  const list = [];
-  for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
-    if (!f.endsWith('.json') || f === 'index.json') continue;
-    try {
-      const sv = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')), h = sv.hist && sv.hist.at(-1);
-      list.push({ file: f, name: sv.name, env: sv.env, method: sv.P.method, gen: sv.gen, best: sv.bestFit, avg: h ? h[1] : null, date: sv.date, minutes: sv.minutes });
-    } catch (e) { console.warn('skipping', f, e.message); }
-  }
-  list.sort((a, b) => b.date - a.date);
-  fs.writeFileSync(path.join(dir, 'index.json'), JSON.stringify(list, round, 1));
-  console.log(`index: ${list.length} saves`);
-}
-if ('index' in args) { buildIndex(args.index || 'saves'); process.exit(0); }
-if ('publish' in args) { // --publish <dir>: move new saves into saves/, replacing the save each one continued from
+if ('index' in args) { console.log(`index: ${buildIndex(args.index || 'saves').length} saves`); process.exit(0); }
+if ('publish' in args) {
   const src = args.publish || 'out', names = [];
   fs.mkdirSync('saves', { recursive: true });
   for (const f of fs.existsSync(src) ? fs.readdirSync(src) : []) {
@@ -42,7 +22,7 @@ if ('publish' in args) { // --publish <dir>: move new saves into saves/, replaci
     if (sv.from && sv.from !== f && fs.existsSync(path.join('saves', path.basename(sv.from)))) fs.rmSync(path.join('saves', path.basename(sv.from)));
     fs.copyFileSync(path.join(src, f), path.join('saves', f)); names.push(f);
   }
-  buildIndex('saves');
+  console.log(`index: ${buildIndex('saves').length} saves`);
   fs.writeFileSync(path.join(src, 'published.txt'), names.join(','));
   process.exit(0);
 }
@@ -53,58 +33,39 @@ if (args.resume) { // only files inside saves/
   if (!fs.existsSync(f)) { console.error('resume file not found in saves/:', args.resume); process.exit(1); }
   resume = JSON.parse(fs.readFileSync(f, 'utf8'));
 }
-const game = resume ? resume.env : args.game, method = resume ? resume.P.method : args.method;
-if (!envs[game]) { console.error('unknown game:', game, '- choose from', Object.keys(envs).join(', ')); process.exit(1); }
-if (!METHODS[method]) { console.error('unknown method:', method); process.exit(1); }
-const env = envs[game], minutes = Math.max(1, Math.min(340, +args.minutes || 20)), P = resume ? { ...settingsFor(method), ...resume.P } : settingsFor(method);
-const trainer = resume ? (SOLO[method] ? SOLO[method].fromJSON(resume.state || resume.neat, P, env) : Neat.fromJSON(resume.state || resume.neat, P))
-  : (SOLO[method] ? new SOLO[method](P, env) : newNeat(P, env));
-const hist = resume ? resume.hist.slice() : [];
-let bestFit = resume ? resume.bestFit ?? -Infinity : -Infinity, bestScore = resume ? resume.bestScore || 0 : 0, lineup = resume ? resume.lineup : null, gen = resume ? resume.gen : 0;
-const t0 = Date.now(), id = 'gh-' + t0, outDir = args.out || 'out', file = `${game}-${method}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`;
+let S;
+try { S = new Session({ game: args.game, method: args.method, resume, resumeFile: args.resume ? path.basename(args.resume) : null }); }
+catch (e) { console.error(e.message); process.exit(1); }
+const minutes = Math.max(1, Math.min(340, +args.minutes || 20)), outDir = args.out || 'out', rows = [];
 fs.mkdirSync(outDir, { recursive: true });
-const unit = method === 'ppo' ? 'update' : 'gen', rows = [];
-console.log(`${env.name} · ${METHODS[method].name} · ${minutes} min${resume ? ` · resuming ${args.resume} at ${unit} ${gen}` : ''}`);
+console.log(`${S.name} · ${minutes} min${resume ? ` · resuming ${args.resume} at ${S.unit} ${S.gen}` : ''}`);
 
-function live(running) { // small: progress and the current best brains, for watching (not for resuming)
-  if (!args.live) return;
-  const step = Math.max(1, Math.ceil(hist.length / 300)), h = hist.filter((_, i) => i % step === 0 || i === hist.length - 1);
-  fs.writeFileSync(args.live, JSON.stringify({ game, method, name: `${env.name} · ${METHODS[method].name}`, running, updated: Date.now(),
-    started: t0, minutes: (resume?.minutes || 0) + (Date.now() - t0) / 60000, gen, best: bestFit, avg: hist.length ? hist.at(-1)[1] : null,
-    bestScore, scoreName: env.scoreName, hist: h, lineup, file }, round));
-}
-function write() {
-  const sv = { id, run: resume ? resume.run || resume.id : id, from: resume ? path.basename(args.resume) : undefined, env: game, P, state: trainer.toJSON(), date: Date.now(), minutes: +((resume?.minutes || 0) + (Date.now() - t0) / 60000).toFixed(1), // time actually trained
-    name: `${env.name} · ${METHODS[method].name} · GitHub`, gen, hist, bestFit, bestScore, lineup };
-  fs.writeFileSync(path.join(outDir, file), JSON.stringify(sv, round));
-}
-
+const write = () => fs.writeFileSync(path.join(outDir, S.file), JSON.stringify(S.save(), round));
+const live = running => { if (args.live) fs.writeFileSync(args.live, JSON.stringify(S.live(running), round)); };
 let stopping = false;
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { // cancelled: keep the progress
   if (stopping) return;
   stopping = true;
-  console.log(`stopping (${sig}): saving at ${unit} ${gen}`);
+  console.log(`stopping (${sig}): saving at ${S.unit} ${S.gen}`);
   write(); live(false); process.exit(0);
 });
-const end = t0 + minutes * 60000;
+const t0 = Date.now(), end = t0 + minutes * 60000;
 let lastSave = t0, lastPrint = 0, lastLive = 0;
 while (Date.now() < end) {
-  const res = SOLO[method] ? await trainer.next(null, playEpisode) : await generation(trainer, env, P);
-  if (!SOLO[method]) trainer.epoch();
-  gen = res.gen + 1; hist.push([res.best, res.mean]); bestFit = Math.max(bestFit, res.best); bestScore = Math.max(bestScore, res.score);
-  lineup = { gen: res.gen, players: res.top };
+  const res = await S.step();
   if (Date.now() - lastPrint > 30000) { // a progress line every 30 s
     lastPrint = Date.now();
-    const line = `${((Date.now() - t0) / 60000).toFixed(1).padStart(5)} min  ${unit} ${String(gen).padStart(5)}  best ${res.best.toFixed(1).padStart(7)}  avg ${res.mean.toFixed(1).padStart(7)}  ${env.scoreName || 'score'} ${res.score}`;
-    console.log(line); rows.push([((Date.now() - t0) / 60000).toFixed(1), gen, res.best.toFixed(1), res.mean.toFixed(1), res.score]);
+    const m = ((Date.now() - t0) / 60000).toFixed(1);
+    console.log(`${m.padStart(5)} min  ${S.unit} ${String(S.gen).padStart(5)}  best ${res.best.toFixed(1).padStart(7)}  avg ${res.mean.toFixed(1).padStart(7)}  ${S.env.scoreName || 'score'} ${res.score}`);
+    rows.push([m, S.gen, res.best.toFixed(1), res.mean.toFixed(1), res.score]);
   }
   if (Date.now() - lastSave > 5 * 60000) { write(); lastSave = Date.now(); } // checkpoint, in case the job is stopped
   if (Date.now() - lastLive > 2 * 60000) { live(true); lastLive = Date.now(); }
   await new Promise(r => setImmediate(r)); // let a stop signal through
 }
 write(); live(false);
-console.log(`done: ${unit} ${gen}, best ever ${bestFit.toFixed(1)}, average now ${hist.at(-1)[1].toFixed(1)} -> ${path.join(outDir, file)}`);
+console.log(`done: ${S.unit} ${S.gen}, best ever ${S.bestFit.toFixed(1)}, average now ${S.hist.at(-1)[1].toFixed(1)} -> ${path.join(outDir, S.file)}`);
 if (process.env.GITHUB_STEP_SUMMARY) { // a table on the run's page
-  const pick = rows.filter((r, i) => i % Math.max(1, Math.ceil(rows.length / 15)) === 0 || i === rows.length - 1);
-  fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### ${env.name} · ${METHODS[method].name}\n\nBest ever **${bestFit.toFixed(1)}**, average now **${hist.at(-1)[1].toFixed(1)}** after ${gen} ${unit}s (${minutes} min). Saved as \`saves/${file}\`.\n\n| min | ${unit} | best | average | ${env.scoreName || 'score'} |\n|---|---|---|---|---|\n${pick.map(r => `| ${r.join(' | ')} |`).join('\n')}\n\n`);
+  const pick = rows.filter((r, i) => i % Math.max(1, Math.ceil(rows.length / 15)) === 0 || i === rows.length - 1), sn = S.env.scoreName || 'score';
+  fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### ${S.name}\n\nBest ever **${S.bestFit.toFixed(1)}**, average now **${S.hist.at(-1)[1].toFixed(1)}** after ${S.gen} ${S.unit}s (${minutes} min). Saved as \`saves/${S.file}\`.\n\n| min | ${S.unit} | best | average | ${sn} |\n|---|---|---|---|---|\n${pick.map(r => `| ${r.join(' | ')} |`).join('\n')}\n\n`);
 }

@@ -47,6 +47,15 @@ continued from, so `saves/` holds the latest of each run. To continue an old sav
 
     node train.mjs --game car-racing --method snap --minutes 20     # the same thing on any computer with Node
 
+## Train on your PC (fastest)
+
+    node server.mjs          # Node 18+, no packages; then open http://localhost:8765
+
+The page gets a **This PC** section: **Train on PC** starts the selected game and method (or all methods, one CPU core
+each), and each job can be watched live, paused, resumed, stopped or kept. Jobs save to `saves/` every 5 minutes and
+when stopped (they then show under Finished rounds); Ctrl-C in the terminal saves everything first. To control it from
+your phone, open the Wi-Fi address the server prints (`--host 127.0.0.1` keeps it to this PC only).
+
 Run it locally with any static server:
 
     python -m http.server 8000      # open http://localhost:8000
@@ -59,6 +68,8 @@ Run it locally with any static server:
 - `cmaes.js`: CMA-ES (Hansen's standard settings, Jacobi eigen-decomposition).
 - `ppo.js`: PPO (actor-critic network, GAE, clipped objective, Adam).
 - `train.mjs`: headless training for GitHub Actions (`.github/workflows/train.yml`) or any computer with Node.
+- `session.mjs`: one training run in Node (shared by train.mjs and the PC server).
+- `server.mjs`, `server-worker.mjs`: the PC server; one worker thread per training job.
 - `tools/push-live.sh`: pushes live snapshots to the `live` branch during GitHub training.
 - `worker.js`: runs training in a Web Worker so the page stays smooth. Levels (pipe layouts) change every `newLevelsEvery` generations.
 - `index.html`: the page: champion replay, live brain, stats, fitness curve.

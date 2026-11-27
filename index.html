@@ -134,11 +134,23 @@ footer code{font:12px var(--mono);color:var(--ink)}
   <pre id="log">Press Train. Each generation prints a report here, like neat-python.</pre>
 </section>
 
+<section class="panel" id="pcBox" hidden>
+  <div class="panel-head"><h2>This PC</h2><span class="note" id="pcInfo"></span></div>
+  <div class="bar">
+    <button class="small primary" id="pcStart">Train on PC</button>
+    <button class="small" id="pcPause">Pause all</button>
+    <button class="small" id="pcResume">Resume all</button>
+    <button class="small" id="pcStop" title="Save every job to saves/ and stop">Stop &amp; save</button>
+  </div>
+  <div class="msg" id="pcStatus"></div>
+  <div class="saves" id="pcJobs"></div>
+</section>
+
 <section class="panel" id="ghBox" hidden>
   <div class="panel-head"><h2>On GitHub</h2><a class="filebtn small" id="ghLink" target="_blank" rel="noopener">Start / stop ↗</a></div>
   <div class="msg" id="ghStatus">Checking…</div>
   <div class="saves" id="ghLive"></div>
-  <div class="note" style="margin-top:4px">Finished rounds</div>
+  <div class="note" style="margin-top:4px">Finished rounds (saves/)</div>
   <div class="saves" id="ghList"></div>
 </section>
 
@@ -452,11 +464,12 @@ async function listGitHub() {
     $('ghList').appendChild(row);
   }
 }
-function watchLive(e) { // watch GitHub's current best brains play here; nothing trains on this device
+function watchLive(e, key = e.method, where = 'GitHub', every = 'every 2 minutes') { // watch remote training; nothing trains here
   S.envId = e.game; $('envSel').value = e.game; S.method = e.method;
-  reset(); S.watching = e.method; showLive(e);
-  $('log').textContent = `Watching ${e.name} training on GitHub. It refreshes every 2 minutes. Press New to train on this device instead.`;
-  $('gameInfo').textContent = 'live from GitHub'; listGitHub();
+  reset(); S.watching = key; S.watchWhere = where; showLive(e);
+  $('log').textContent = `Watching ${e.name} training on ${where}. It refreshes ${every}. Press New to train on this device instead.`;
+  $('gameInfo').textContent = 'live from ' + where;
+  if (where === 'GitHub') listGitHub(); else pcPoll();
 }
 function showLive(e) {
   if (!e.lineup) return;
@@ -467,6 +480,49 @@ function showLive(e) {
   drawChart();
 }
 setInterval(() => { if (!document.hidden) listGitHub(); }, 120000);
+
+/* ---------------- this PC (when the page is served by server.mjs) ---------------- */
+let PC = null; // server info, or null when the page is not served by server.mjs
+const pcApi = (p, body) => fetch('/api/' + p, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}).then(r => r.json());
+async function pcPoll() {
+  let st;
+  try { st = await pcApi('status'); if (!st || !st.pc) throw 0; } catch (e) { if (PC) $('pcStatus').textContent = 'The PC server stopped.'; return; }
+  PC = st; $('pcBox').hidden = false;
+  $('pcInfo').textContent = `${st.pc} · ${st.cores} cores`;
+  const m = $('methodSel').value;
+  $('pcStart').textContent = `Train ${envs[S.envId].name} · ${m === 'all' ? 'all methods' : settingsFor(m).name} on PC`;
+  const active = st.jobs.filter(j => !j.done), runningN = active.filter(j => !j.paused).length;
+  $('pcStatus').innerHTML = active.length ? `<b class="live">● ${runningN} training</b>${active.length > runningN ? ` · ${active.length - runningN} paused` : ''} · saved to saves/ every 5 min and when stopped`
+    : 'Nothing training here. Pick a game and method above, then Train on PC.';
+  $('pcJobs').innerHTML = '';
+  for (const j of st.jobs.filter(j => j.name)) {
+    const row = document.createElement('div'), unit = j.method === 'ppo' ? 'update' : 'gen';
+    const state = j.error ? 'error' : j.done ? 'stopped' : j.paused ? 'paused' : '● training';
+    row.innerHTML = `<span><b>${j.name}</b><i class="${j.done || j.paused ? 'tag' : 'live'}">${state}</i><br><span class="note"><b class="avg">avg ${j.avg != null ? j.avg.toFixed(0) : '–'}</b> · best ${(j.best ?? 0).toFixed(0)} · ${unit} ${j.gen} · ${dur(j.minutes || 0)}</span></span>
+      <span class="bar">${j.done ? '' : `<button class="small" data-a="watch">${S.watching === 'pc:' + j.id ? 'Watching' : 'Watch'}</button><button class="small" data-a="pause">${j.paused ? 'Resume' : 'Pause'}</button><button class="small" data-a="stop">Stop</button><button class="small" data-a="keep" title="Copy into your saves on this device">Keep</button>`}</span>`;
+    if (!j.done) {
+      row.querySelector('[data-a=watch]').onclick = async () => { const e = await pcApi('live/' + j.id); if (e.lineup) watchLive(e, 'pc:' + j.id, 'this PC', 'every 2 seconds'); else setSaveMsg('No brains yet, wait a moment.'); };
+      row.querySelector('[data-a=pause]').onclick = () => pcApi(j.paused ? 'resume' : 'pause', { id: j.id }).then(pcPoll);
+      row.querySelector('[data-a=stop]').onclick = () => pcApi('stop', { id: j.id }).then(() => setTimeout(() => { pcPoll(); listGitHub(); }, 1500));
+      row.querySelector('[data-a=keep]').onclick = async () => { const sv = await pcApi('save/' + j.id); if (sv && sv.state) { sv.id = 'save' + Date.now(); addSave(sv, `Kept "${sv.name}" in your saves.`); } };
+    }
+    $('pcJobs').appendChild(row);
+  }
+  if (S.watching && S.watching.startsWith('pc:')) { // keep the watched job current
+    try { const e = await pcApi('live/' + S.watching.slice(3)); if (e.lineup) showLive(e); } catch (e) { /* job gone */ }
+  }
+}
+$('pcStart').onclick = async () => {
+  const r = await pcApi('start', { game: S.envId, method: $('methodSel').value });
+  if (r.error) setSaveMsg('PC: ' + r.error);
+  pcPoll();
+};
+$('pcPause').onclick = () => pcApi('pause', {}).then(pcPoll);
+$('pcResume').onclick = () => pcApi('resume', {}).then(pcPoll);
+$('pcStop').onclick = () => pcApi('stop', {}).then(() => setTimeout(() => { pcPoll(); listGitHub(); }, 2000));
+$('methodSel').addEventListener('change', () => PC && pcPoll());
+$('envSel').addEventListener('change', () => PC && pcPoll());
+setInterval(() => { if (PC && !document.hidden) pcPoll(); }, 2000);
 
 /* ---------------- resume cache: the current session, kept automatically ---------------- */
 const CACHE_KEY = 'eshyperneat-cache';
@@ -599,6 +655,7 @@ $('brainSel').onchange = pickBrain;
 function roundInfo() { // which generation is on screen, and whether a newer one is waiting
   if (!S.lineup) return;
   if (S.all) { $('gameInfo').textContent = "each method's current best"; return; }
+  if (S.watching) { $('gameInfo').textContent = `live from ${S.watchWhere} · ${S.method === 'ppo' ? 'update' : 'gen'} ${S.lineup.gen}`; return; }
   const unit = S.method === 'ppo' ? 'update ' : 'gen ', wait = S.pending && S.pending.gen !== S.lineup.gen ? ' · ' + unit + S.pending.gen + ' up next' : '';
   $('gameInfo').textContent = unit + S.lineup.gen + (S.method === 'ppo' ? '' : ' top ' + S.show) + wait;
 }
@@ -746,7 +803,7 @@ function drawChart() {
 
 addEventListener('resize', drawChart);
 if (!resumeCache()) reset();
-listSaves(); listGitHub(); drawChart(); requestAnimationFrame(frame);
+listSaves(); listGitHub(); pcPoll(); drawChart(); requestAnimationFrame(frame);
 </script>
 </body>
 </html>
