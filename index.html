@@ -422,7 +422,8 @@ const LABELS = { pop: 'Population', episodes: 'Runs per brain', newLevelsEvery: 
   addLink: 'Add link chance', delLink: 'Delete link chance', mirror: 'Mirror neuron chance', costNode: 'Energy per neuron',
   costLink: 'Energy per link', costCross: 'Energy per link across halves', costPath: 'Energy per extra path step',
   momentum: 'Momentum (reuse last good change)', race: 'Share playing every level', tuneTop: 'Brains that learn each gen',
-  tuneRuns: 'Learning runs per brain', noise: 'Exploration noise', tuneLr: 'First learning step' };
+  tuneSteps: 'Learning frames per brain', tuneEpochs: 'Learning rounds per brain', noise: 'Starting exploration noise',
+  tuneLr: 'Learning rate', startHidden: 'Hidden neurons at start' };
 function fillSettings() {
   if (S.all) { $('setFields').innerHTML = '<p class="help">All uses each method\'s own settings. Pick one method to change them.</p>'; return; }
   $('setFields').innerHTML = Object.keys(LABELS).filter(k => k in S.P).map(k =>
@@ -432,8 +433,9 @@ $('applyBtn').onclick = () => {
   const c = {};
   for (const el of $('setFields').querySelectorAll('input')) if (el.value !== '' && isFinite(+el.value)) c[el.dataset.k] = +el.value;
   const rawPop = c.pop;
-  for (const k of ['pop', 'episodes', 'newLevelsEvery', 'stag', 'initDepth', 'maxDepth', 'iter', 'maxHidden', 'hidden', 'steps', 'epochs', 'batch', 'radius', 'tuneTop', 'tuneRuns']) if (k in c) c[k] = Math.max(1, Math.round(c[k]));
-  if ('pop' in c) c.pop = S.method === 'cma' && rawPop === 0 ? 0 : Math.max(10, c.pop); // CMA-ES: 0 = standard size
+  for (const k of ['pop', 'episodes', 'newLevelsEvery', 'stag', 'initDepth', 'maxDepth', 'iter', 'maxHidden', 'hidden', 'steps', 'epochs', 'batch', 'radius', 'tuneTop', 'tuneSteps', 'tuneEpochs']) if (k in c) c[k] = Math.max(1, Math.round(c[k]));
+  if ('pop' in c) c.pop = S.method === 'cma' && rawPop === 0 ? 0 : Math.max(10, c.pop);
+  if ('startHidden' in c) c.startHidden = Math.max(0, Math.round(c.startHidden)); // CMA-ES: 0 = standard size
   S.custom[S.method] = c; reset();
 };
 $('defaultsBtn').onclick = () => { delete S.custom[S.method]; reset(); };

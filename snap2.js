@@ -1,11 +1,12 @@
 // SNAP2: SNAP plus three ideas borrowed from gradient learning. SNAP itself (snap.js) is unchanged.
 //  1. momentum: each lineage remembers the last weight change that worked and keeps nudging that way
 //  2. racing: every brain plays one level; only the top share plays the rest (most brains fail fast anyway)
-//  3. lifetime learning: after each generation the top few brains play a few noisy runs, a PPO-style policy-gradient
-//     step adjusts their weights from those frames (normalised advantages, credit per frame), and the change is kept
-//     only if the brain then scores better on its levels. Children inherit the learned weights (Lamarckian).
+//  3. lifetime learning: after each generation the top few brains get a short PPO training session on their own
+//     weights (exploration noise they learn, GAE against a critic shared by the population, clipped updates, Adam).
+//     Children inherit the learned weights (Lamarckian).
 // Structure (growing, pruning, halves, mirroring), safe mutations, energy and ring neighbourhoods all come from SNAP.
 import { SNAP, build } from './snap.js';
+import { MLP, Adam } from './ppo.js';
 
 const rnd = Math.random;
 const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(6.283185 * rnd());
@@ -23,7 +24,17 @@ function solve(A, b) { // Gaussian elimination for the critic's small linear sys
 }
 
 export class SNAP2 extends SNAP {
-  static copy2(g) { const c = SNAP.copy(g); c.mom = new Map(g.mom || []); c.lr = g.lr; return c; }
+  fresh() { // like SNAP's reflex brain, plus (optional) startHidden neurons split across the two halves
+    const g = super.fresh(), Hn = this.P.startHidden || 0;
+    for (let h = 0; h < Hn; h++) {
+      const id = this.nextId++;
+      g.nodes.push({ id, side: h % 2 ? 1 : -1 });
+      for (let i = 0; i < this.ni; i++) g.links.push([i, id, gauss() * 0.5]);
+      for (let o = 0; o < this.nOut; o++) g.links.push([id, this.ni + o, gauss() * 0.5]);
+    }
+    return g;
+  }
+  static copy2(g) { const c = SNAP.copy(g); c.mom = new Map(g.mom || []); c.logStd = g.logStd && g.logStd.slice(); return c; }
 
   /** A child whose weight change mixes a random direction with the lineage's momentum, then is made safe. */
   child(p, explore) {
@@ -60,71 +71,99 @@ export class SNAP2 extends SNAP {
     return [f, game.score];
   }
 
-  /** Lifetime learning: noisy runs, a policy-gradient step on the brain's own weights, kept only if it scores better. */
+  /** Lifetime learning, PPO-style: the brain plays ~tuneSteps frames with its own exploration noise, then gets
+   *  tuneEpochs rounds of clipped policy-gradient updates (Adam) on its weights, judged against a critic that the whole
+   *  population shares. Kept always (P.tuneKeep = 'always') or only when it then scores better ('better'). */
   tune(g, seeds, playEpisode) {
-    const P = this.P, env = this.env, net = build(g, this.nIn, this.nOut), n = net.n, nOut = this.nOut, sd = P.noise;
-    const inc = Array.from({ length: n }, () => []); // incoming edges per neuron, with edge index
-    net.edges.forEach(([a, b, w], e) => inc[b].push([a, w, e]));
-    const frames = [];
-    for (let r = 0; r < P.tuneRuns; r++) { // noisy runs: the brain's output plus Gaussian exploration
-      const game = new env.Game((rnd() * 1e9) | 0), ep = [];
-      net.reset();
-      let obs = game.reset();
-      for (let t = 0; t < env.maxSteps; t++) {
-        const out = net.step(obs), eps = Array.from({ length: nOut }, gauss);
-        const st = game.step(Array.from(out, (o, j) => Math.max(-1, Math.min(1, o + sd * eps[j]))));
-        ep.push({ v: Float64Array.from(net.val), eps, r: st.reward, x: [...obs, 1] });
-        obs = st.obs;
-        if (st.done) break;
-      }
-      let G = 0; // returns-to-go
-      for (let t = ep.length - 1; t >= 0; t--) { G = ep[t].r + P.gamma * G; ep[t].G = G; }
-      frames.push(...ep);
+    const P = this.P, env = this.env, net = build(g, this.nIn, this.nOut), n = net.n, nOut = this.nOut, nI = this.nIn;
+    const E = net.edges.length, W = Float64Array.from(net.edges, e => e[2]), inc = Array.from({ length: n }, () => []);
+    net.edges.forEach(([a, b], e) => inc[b].push(a, e));
+    if (!g.logStd) g.logStd = new Array(nOut).fill(Math.log(P.noise));
+    const ls = Float64Array.from(g.logStd), C = this.critic || (this.critic = new MLP([nI, 32, 32, 1], 1));
+    if (!this.optC) this.optC = new Adam(C.p.length, P.tuneLr);
+    const fwd = x => { // the brain's forward pass with weights W; returns every neuron's value
+      const v = new Float64Array(n);
+      for (let i = 0; i < nI; i++) v[i] = x[i];
+      v[nI] = 1;
+      for (const [a, b] of net.groups) for (let k = a; k < b; k++) { let s = 0; const L = inc[k]; for (let j = 0; j < L.length; j += 2) s += v[L[j]] * W[L[j + 1]]; v[k] = Math.tanh(s); }
+      return v;
+    };
+    const LOG2PI = Math.log(2 * Math.PI), logp = (mean, a) => { let l = 0; for (let j = 0; j < nOut; j++) l += -0.5 * ((a[j] - mean[j]) / Math.exp(ls[j])) ** 2 - ls[j] - 0.5 * LOG2PI; return l; };
+    // 1. play with noise
+    const buf = [];
+    let game = null, obs = null;
+    while (buf.length < P.tuneSteps) {
+      if (!game) { game = new env.Game((rnd() * 1e9) | 0); obs = game.reset(); }
+      const v = fwd(obs), mean = v.subarray(n - nOut), a = Array.from(mean, (m, j) => m + Math.exp(ls[j]) * gauss());
+      const st = game.step(a.map(x => Math.max(-1, Math.min(1, x))));
+      let r = st.reward;
+      const cut = !st.done && game.t >= env.maxSteps;
+      if (cut) r += P.gamma * C.forward(st.obs).at(-1)[0];
+      buf.push({ x: obs, a, lp: logp(mean, a), val: C.forward(obs).at(-1)[0], r, done: st.done || cut });
+      obs = st.obs;
+      if (st.done || cut) game = null;
     }
-    if (frames.length < 2) return false;
-    // a small critic, like PPO's: a linear guess of the future reward from the situation (ridge regression),
-    // so each frame is judged against what was expected there, not against the average of the whole run
-    const d = frames[0].x.length, XtX = Array.from({ length: d }, (_, i) => Float64Array.from({ length: d }, (_, j) => (i === j ? 1 : 0))), XtG = new Float64Array(d);
-    for (const f of frames) for (let i = 0; i < d; i++) { XtG[i] += f.x[i] * f.G; for (let j = 0; j < d; j++) XtX[i][j] += f.x[i] * f.x[j]; }
-    const wv = solve(XtX, XtG);
-    for (const f of frames) { let p = 0; for (let i = 0; i < d; i++) p += wv[i] * f.x[i]; f.A = f.G - p; }
-    let m = 0, v = 0;
-    for (const f of frames) m += f.A;
-    m /= frames.length;
-    for (const f of frames) v += (f.A - m) ** 2;
-    const s = Math.sqrt(v / frames.length) + 1e-8, grad = new Float64Array(net.edges.length);
-    for (const f of frames) { // backprop d(log prob)/d(weights) through the network, weighted by the advantage
-      const A = (f.A - m) / s, dv = new Float64Array(n);
-      for (let j = 0; j < nOut; j++) dv[n - nOut + j] = A * f.eps[j] / sd;
-      for (let gi = net.groups.length - 1; gi >= 0; gi--) {
-        const [a, b] = net.groups[gi];
-        for (let k = a; k < b; k++) {
-          const dz = dv[k] * (1 - f.v[k] * f.v[k]);
-          if (!dz) continue;
-          for (const [src, w, e] of inc[k]) { grad[e] += dz * f.v[src]; dv[src] += dz * w; }
+    // 2. advantages (GAE) against the shared critic
+    const T = buf.length;
+    let next = game ? C.forward(obs).at(-1)[0] : 0, gae = 0;
+    for (let t = T - 1; t >= 0; t--) {
+      const nd = buf[t].done ? 0 : 1, delta = buf[t].r + P.gamma * next * nd - buf[t].val;
+      gae = delta + P.gamma * P.lambda * nd * gae;
+      buf[t].adv = gae; buf[t].ret = gae + buf[t].val; next = buf[t].val;
+    }
+    let am = 0, as = 0;
+    for (const f of buf) am += f.adv;
+    am /= T;
+    for (const f of buf) as += (f.adv - am) ** 2;
+    as = Math.sqrt(as / T) + 1e-8;
+    // 3. clipped updates
+    const optW = new Adam(E + nOut, P.tuneLr), theta = new Float64Array(E + nOut), gr = new Float64Array(E + nOut), gC = new Float64Array(C.p.length);
+    const idx = Array.from({ length: T }, (_, i) => i), B = 64;
+    for (let ep = 0; ep < P.tuneEpochs; ep++) {
+      for (let i = T - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
+      for (let b0 = 0; b0 + B <= T; b0 += B) {
+        gr.fill(0); gC.fill(0);
+        for (let k = b0; k < b0 + B; k++) {
+          const f = buf[idx[k]], v = fwd(f.x), mean = v.subarray(n - nOut), A = (f.adv - am) / as;
+          const ratio = Math.exp(logp(mean, f.a) - f.lp), s1 = ratio * A, s2 = Math.max(1 - P.clip, Math.min(1 + P.clip, ratio)) * A;
+          const dLp = s1 <= s2 ? -A * ratio / B : 0;
+          if (dLp) {
+            const dv = new Float64Array(n);
+            for (let j = 0; j < nOut; j++) {
+              const sd2 = Math.exp(2 * ls[j]), z = f.a[j] - mean[j];
+              dv[n - nOut + j] = dLp * z / sd2; gr[E + j] += dLp * (z * z / sd2 - 1);
+            }
+            for (let gi = net.groups.length - 1; gi >= 0; gi--) { // backprop through the brain
+              const [a, b] = net.groups[gi];
+              for (let q = a; q < b; q++) {
+                const dz = dv[q] * (1 - v[q] * v[q]);
+                if (!dz) continue;
+                const L = inc[q];
+                for (let j = 0; j < L.length; j += 2) { gr[L[j + 1]] += dz * v[L[j]]; dv[L[j]] += dz * W[L[j + 1]]; }
+              }
+            }
+          }
+          const cA = C.forward(f.x), cv = cA.at(-1)[0];
+          C.backward(cA, [(cv - f.ret) / B], gC);
         }
+        theta.set(W); theta.set(ls, E);
+        optW.step(theta, gr); this.optC.step(C.p, gC);
+        for (let e = 0; e < E; e++) W[e] = Math.max(-8, Math.min(8, theta[e]));
+        for (let j = 0; j < nOut; j++) ls[j] = Math.max(-3, Math.min(0, theta[E + j]));
       }
     }
-    let gmax = 0;
-    for (const x of grad) gmax = Math.max(gmax, Math.abs(x));
-    if (!gmax) return false;
-    const lr = g.lr ?? P.tuneLr; // try two step sizes (the biggest weight change is the step), keep the better
-    let best = null;
-    for (const step of [lr, lr * 0.3]) {
-      const cand = SNAP2.copy2(g);
-      net.linkIdx.forEach((li, e) => { cand.links[li][2] = Math.max(-8, Math.min(8, cand.links[li][2] + step * grad[e] / gmax)); });
+    // 4. write the learned weights back (always, or only if the brain now scores better)
+    const cand = SNAP2.copy2(g);
+    net.linkIdx.forEach((li, e) => { cand.links[li][2] = W[e]; });
+    if (P.tuneKeep === 'better') {
       const cnet = build(cand, this.nIn, this.nOut);
       let fit = 0;
-      for (const sd2 of seeds) fit += this.play(cand, cnet, sd2, playEpisode, false)[0];
-      fit /= seeds.length;
-      if (!best || fit > best.fit) best = { cand, fit, step };
+      for (const sd of seeds) fit += this.play(cand, cnet, sd, playEpisode, false)[0];
+      if (fit / seeds.length <= g.fit) return false;
+      g.fit = fit / seeds.length;
     }
-    if (best.fit > g.fit) { // keep the learned weights
-      g.links = best.cand.links; g.fit = best.fit; g.lr = Math.min(0.5, best.step * 1.5); g.learned = true;
-      return true;
-    }
-    g.lr = Math.max(0.005, lr * 0.5);
-    return false;
+    g.links = cand.links; g.logStd = Array.from(ls); g.learned = true;
+    return true;
   }
 
   async next(onProgress, playEpisode) {
@@ -171,7 +210,7 @@ export class SNAP2 extends SNAP {
         .map(r => ({ net: r.net.data(), fit: r.g.fit })),
       snap: { hidden: avg(r => r.net.nHid), links: avg(r => r.net.edges.length), cross: avg(r => r.net.cross), sigma: avg(r => r.g.sigma),
         bestHidden: byFit[0].net.nHid, bestLinks: byFit[0].net.edges.length, shrunk: this.pop.filter(g => g.safeShrunk).length / N,
-        tuned, tuneTop: Math.min(P.tuneTop, raced.length), lr: raced.slice(0, P.tuneTop).reduce((s, r) => s + (r.g.lr ?? P.tuneLr), 0) / Math.max(1, Math.min(P.tuneTop, raced.length)) } };
+        tuned, tuneTop: Math.min(P.tuneTop, raced.length), lr: raced.slice(0, P.tuneTop).reduce((s, r) => s + Math.exp((r.g.logStd || [Math.log(P.noise)])[0]), 0) / Math.max(1, Math.min(P.tuneTop, raced.length)) } };
     // next generation on the ring, as in SNAP
     const R = P.radius, nxt = new Array(N);
     for (let i = 0; i < N; i++) {
@@ -187,12 +226,14 @@ export class SNAP2 extends SNAP {
   }
 
   toJSON() {
-    return { pop: this.pop.map(({ nodes, links, sigma, stuck, parentFit, mom, lr }) => ({ nodes, links, sigma, stuck, parentFit, lr, mom: [...(mom || [])] })),
-      gen: this.gen, nextId: this.nextId };
+    const C = this.critic, O = this.optC, a = x => Array.from(x);
+    return { pop: this.pop.map(({ nodes, links, sigma, stuck, parentFit, mom, logStd }) => ({ nodes, links, sigma, stuck, parentFit, logStd, mom: [...(mom || [])] })),
+      gen: this.gen, nextId: this.nextId, critic: C && a(C.p), optC: O && { m: a(O.m), v: a(O.v), t: O.t } };
   }
   static fromJSON(d, P, env) {
     const t = new SNAP2(P, env);
     t.pop = d.pop.map(g => ({ ...g, mom: new Map(g.mom || []), fit: 0, adj: 0 })); t.gen = d.gen; t.nextId = d.nextId;
+    if (d.critic) { t.critic = new MLP([env.inputs.length, 32, 32, 1], 1); t.critic.p.set(d.critic); t.optC = new Adam(t.critic.p.length, P.tuneLr); t.optC.m.set(d.optC.m); t.optC.v.set(d.optC.v); t.optC.t = d.optC.t; }
     return t;
   }
 }

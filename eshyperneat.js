@@ -19,11 +19,13 @@ export const METHODS = {
   snap: { name: 'SNAP', pop: 100, episodes: 3, newLevelsEvery: 10, radius: 2, sigma0: 0.5, safeDiv: 0.1,
     addLink: 0.1, addNode: 0.03, delLink: 0.05, mirror: 0.02, costNode: 0.03, costLink: 0.01, costCross: 0.02, costPath: 0.03 },
   // SNAP2 (snap2.js): SNAP plus momentum (reuse of the last change that worked), racing (race = share of brains that
-  // play every level) and lifetime learning (tuneTop brains get a policy-gradient step from tuneRuns noisy runs;
-  // noise = exploration, tuneLr = first step size, gamma = how far ahead rewards count).
+  // play every level) and lifetime learning (tuneTop brains get a PPO session each generation: tuneSteps frames,
+  // tuneEpochs update rounds, tuneLr = Adam learning rate, noise = starting exploration; tuneKeep 'always' or 'better';
+  // startHidden = hidden neurons in the first brains).
   snap2: { name: 'SNAP2', pop: 100, episodes: 3, newLevelsEvery: 10, radius: 2, sigma0: 0.5, safeDiv: 0.1,
     addLink: 0.1, addNode: 0.03, delLink: 0.05, mirror: 0.02, costNode: 0.03, costLink: 0.01, costCross: 0.02, costPath: 0.03,
-    momentum: 0.5, race: 0.2, tuneTop: 5, tuneRuns: 2, noise: 0.3, tuneLr: 0.1, gamma: 0.99 },
+    momentum: 0.5, race: 0.2, tuneTop: 2, tuneSteps: 2048, tuneEpochs: 5, tuneLr: 0.001, noise: 0.3, gamma: 0.99, lambda: 0.95, clip: 0.2,
+    tuneKeep: 'always', startHidden: 0 },
   // CMA-ES (cmaes.js): evolves the weights of a fixed net. pop 0 = the standard size for the net (4 + 3 ln n).
   cma: { name: 'CMA-ES', hidden: 8, pop: 0, sigma0: 0.2, episodes: 3, newLevelsEvery: 10 },
   ppo: { name: 'PPO', hidden: 16, lr: 0.001, steps: 2048, epochs: 10, batch: 64, gamma: 0.99, lambda: 0.95, clip: 0.2, entCoef: 0, logStd0: 0 },

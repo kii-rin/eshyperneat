@@ -17,10 +17,12 @@ Evolves neural-network brains right in the browser. Pick the method per run:
   On Flappy Bird (same 8,000 brain tests each) its average was ~420-490 vs ~270-325 for NEAT and ~400-435 for CMA-ES,
   with 2-4 link brains.
 - **SNAP2** (ours + learning): SNAP plus momentum (a lineage reuses the last weight change that worked), racing (every
-  brain plays one level, only the top 20% play all) and lifetime learning (the top 5 brains get a policy-gradient step
-  with a small linear critic from a few noisy runs, kept only if it scores better; children inherit it). SNAP is unchanged.
-  So far: about twice as fast as SNAP per brain tested, similar scores; on Walker the learning step is rarely accepted
-  and PPO is still clearly ahead.
+  brain plays one level, only the top 20% play all) and lifetime learning: each generation the top 2 brains get a short
+  PPO session on their own weights (2,048 frames, 5 rounds of clipped updates with Adam, a critic shared by the whole
+  population, exploration noise each brain learns); children inherit the learned weights. SNAP is unchanged.
+  On Walker it reaches bests of ~220 but its average (~50-130) stays below PPO's (~180-230): PPO spends all its time
+  learning from frames, while evolution spends most of it testing many brains. A population where every brain is a
+  PPO learner (population-based training) needs several times PPO's training time to catch up.
 - **All (compare)**: trains every method at once, each in its own thread, and plots their best score
   against training time. Each method's current best flies the same level in its own colour.
 

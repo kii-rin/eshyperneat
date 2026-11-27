@@ -8,7 +8,7 @@ const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(6.283
 const LOG2PI = Math.log(2 * Math.PI);
 
 /** Fully connected net, tanh hidden layers, linear output. All weights and biases live in one array. */
-class MLP {
+export class MLP { // also used by SNAP2
   constructor(sizes, outGain, extra = 0) {
     this.sizes = sizes; this.off = [];
     let n = 0;
@@ -50,7 +50,7 @@ class MLP {
   }
 }
 
-class Adam {
+export class Adam {
   constructor(n, lr) { this.m = new Float64Array(n); this.v = new Float64Array(n); this.t = 0; this.lr = lr; }
   step(p, g, maxNorm = 0.5) {
     let norm = 0;
