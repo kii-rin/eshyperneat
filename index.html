@@ -74,12 +74,12 @@ footer code{font:12px var(--mono);color:var(--ink)}
 <header>
   <div>
     <h1>ES-HyperNEAT <small>lite</small></h1>
-    <p>Evolves brains right in your browser with NEAT or ES-HyperNEAT. Nothing to install.</p>
+    <p>Trains brains right in your browser with NEAT, ES-HyperNEAT or PPO. Nothing to install.</p>
   </div>
   <div class="bar">
     <select id="envSel" aria-label="Environment"></select>
-    <select id="methodSel" aria-label="Method" title="NEAT evolves the brain directly. ES-HyperNEAT evolves a pattern that grows the brain; best for many inputs laid out in space.">
-      <option value="neat">NEAT</option><option value="es">ES-HyperNEAT</option>
+    <select id="methodSel" aria-label="Method" title="NEAT evolves the brain directly. ES-HyperNEAT evolves a pattern that grows the brain; best for many inputs laid out in space. PPO is reinforcement learning: one brain learns from trial and error.">
+      <option value="neat">NEAT</option><option value="es">ES-HyperNEAT</option><option value="ppo">PPO</option>
     </select>
     <button id="trainBtn" class="primary">Train</button>
     <button id="resetBtn" title="Start a fresh run">New</button>
@@ -95,27 +95,27 @@ footer code{font:12px var(--mono);color:var(--ink)}
 
 <section class="views">
   <div class="panel">
-    <div class="panel-head"><h2>Winners playing</h2><span class="note" id="gameInfo">press Train</span></div>
+    <div class="panel-head"><h2 id="playTitle">Winners playing</h2><span class="note" id="gameInfo">press Train</span></div>
     <canvas id="gameCv"></canvas>
     <div class="who" id="who"></div>
   </div>
   <div class="panel">
-    <div class="panel-head"><h2>Brain of the best</h2><span class="note" id="brainInfo"></span></div>
+    <div class="panel-head"><h2 id="brainTitle">Brain of the best</h2><span class="note" id="brainInfo"></span></div>
     <canvas id="brainCv"></canvas>
   </div>
 </section>
 
 <section class="tiles">
-  <div class="tile"><span>Generation</span><b id="tGen">0</b></div>
+  <div class="tile"><span id="tGenName">Generation</span><b id="tGen">0</b></div>
   <div class="tile"><span>Best ever</span><b id="tBest">–</b></div>
   <div class="tile"><span>Average now</span><b id="tMean">–</b></div>
   <div class="tile"><span id="tScoreName">Best score</span><b id="tScore">–</b></div>
-  <div class="tile"><span>Species</span><b id="tSpecies">–</b></div>
+  <div class="tile"><span id="tSpeciesName">Species</span><b id="tSpecies">–</b></div>
 </section>
 
 <section class="panel">
-  <div class="panel-head"><h2>Fitness per generation</h2>
-    <div class="legend"><span><i style="background:var(--accent)"></i>best of the generation</span><span><i style="background:var(--warn)"></i><span id="avgLabel">average of all</span></span></div>
+  <div class="panel-head"><h2 id="chartTitle">Fitness per generation</h2>
+    <div class="legend"><span><i style="background:var(--accent)"></i><span id="bestLabel">best of the generation</span></span><span><i style="background:var(--warn)"></i><span id="avgLabel">average of all</span></span></div>
   </div>
   <canvas id="chartCv"></canvas>
 </section>
@@ -139,7 +139,7 @@ footer code{font:12px var(--mono);color:var(--ink)}
   <div class="bar"><button class="small primary" id="applyBtn">Apply &amp; reset</button><button class="small" id="defaultsBtn">Back to defaults</button></div>
 </details>
 
-<footer>NEAT evolves the brain directly. ES-HyperNEAT evolves a pattern (CPPN) that decides where neurons go and how they link.
+<footer>NEAT evolves the brain directly. ES-HyperNEAT evolves a pattern (CPPN) that decides where neurons go and how they link. PPO trains one network by trial and error.
   Add games in <code>envs/</code>.</footer>
 </main>
 
@@ -180,7 +180,14 @@ function reset(save) {
   $('tGen').textContent = '0'; $('brainInfo').textContent = ''; $('gameInfo').textContent = 'press Train';
   $('trainBtn').textContent = 'Train'; $('prog').style.width = '0';
   $('log').textContent = settingsFor(S.method).name + '. Press Train. Each generation prints a report here, like neat-python.'; logStarted = false;
-  $('avgLabel').textContent = 'average of all ' + S.P.pop;
+  const ppo = S.method === 'ppo'; // PPO: one learner, no generations or population
+  $('avgLabel').textContent = ppo ? 'average of last 100 episodes' : 'average of all ' + S.P.pop;
+  $('bestLabel').textContent = ppo ? 'best of last 100 episodes' : 'best of the generation';
+  $('tGenName').textContent = ppo ? 'Update' : 'Generation'; $('tSpeciesName').textContent = ppo ? 'Frames played' : 'Species';
+  $('playTitle').textContent = ppo ? 'Agent playing' : 'Winners playing';
+  $('brainTitle').textContent = ppo ? 'Policy network' : 'Brain of the best';
+  $('chartTitle').textContent = ppo ? 'Reward per update' : 'Fitness per generation';
+  $('showSel').hidden = ppo; if (ppo) { S.show = 1; $('showSel').value = '1'; }
   if (save) restore(save);
   newRound(); listSaves();
 }
@@ -195,7 +202,7 @@ function onWorker(e) {
   if (!S.lineup) newRound();
   $('tGen').textContent = S.gen; $('tBest').textContent = S.bestFit.toFixed(1); $('tMean').textContent = m.mean.toFixed(1);
   roundInfo();
-  $('tScore').textContent = S.bestScore; $('tSpecies').textContent = m.species.length;
+  $('tScore').textContent = S.bestScore; $('tSpecies').textContent = m.ppo ? m.ppo.total_timesteps.toLocaleString() : m.species.length;
   drawChart(); log(m);
   if (S.saved && S.gen % 10 === 0) S.worker.postMessage({ cmd: 'save', auto: true }); // keep this run's slot fresh
 }
@@ -223,7 +230,7 @@ $('saveBtn').onclick = () => {
   S.worker.postMessage({ cmd: 'save' });
 };
 function store(m) { // called with the worker's population; overwrites this run's slot
-  const env = envs[S.envId], save = { id: S.runId, env: S.envId, P: m.P, neat: m.neat, date: Date.now(),
+  const env = envs[S.envId], save = { id: S.runId, env: S.envId, P: m.P, state: m.state, date: Date.now(),
     name: `${env.name} · ${settingsFor(m.P.method).name}`, gen: S.gen, hist: S.hist, bestFit: S.bestFit, bestScore: S.bestScore,
     lineup: S.pending || S.lineup };
   const list = readSaves().filter(x => x.id !== save.id);
@@ -247,7 +254,7 @@ function listSaves() {
   $('saveList').innerHTML = list.length ? '' : '<div class="note">No saves yet. Press Save in the top bar.</div>';
   for (const sv of list) {
     const row = document.createElement('div'), cur = sv.id === S.runId;
-    row.innerHTML = `<span><b>${sv.name}</b>${cur ? ' <i class="tag">this run</i>' : ''}<br><span class="note">gen ${sv.gen} · best ${(sv.bestFit ?? 0).toFixed(1)} · ${new Date(sv.date).toLocaleString()}</span></span>
+    row.innerHTML = `<span><b>${sv.name}</b>${cur ? ' <i class="tag">this run</i>' : ''}<br><span class="note">${sv.P.method === 'ppo' ? 'update' : 'gen'} ${sv.gen} · best ${(sv.bestFit ?? 0).toFixed(1)} · ${new Date(sv.date).toLocaleString()}</span></span>
       <span class="bar"><button class="small" data-a="load">Load</button><button class="small" data-a="dl" title="Download as a file">⇩</button><button class="small" data-a="del">Delete</button></span>`;
     row.querySelector('[data-a=load]').onclick = () => load(sv);
     row.querySelector('[data-a=dl]').onclick = () => {
@@ -269,7 +276,7 @@ $('openFile').onchange = async e => {
   if (!f) return;
   try {
     const sv = JSON.parse(await f.text());
-    if (!sv.neat || !sv.P) throw new Error();
+    if (!(sv.state || sv.neat) || !sv.P) throw new Error();
     sv.id = 'run' + Date.now();
     const list = readSaves(); if (list.length >= MAX_SAVES) { setSaveMsg(`The folder holds ${MAX_SAVES} saves. Delete one first.`); return; }
     list.unshift(sv); if (writeSaves(list)) load(sv);
@@ -282,7 +289,9 @@ const LABELS = { pop: 'Population', episodes: 'Runs per brain', newLevelsEvery: 
   wProb: 'Weight mutate chance', wRate: 'Weights touched (per link)', wPower: 'Weight nudge size', wReplace: 'Weight reset (per link)',
   addNode: 'Add neuron chance', addConn: 'Add link chance', toggle: 'Toggle link chance', actMut: 'Change activation chance',
   initDepth: 'Quadtree min depth', maxDepth: 'Quadtree max depth', varThr: 'Variance threshold', bandThr: 'Band threshold',
-  iter: 'Hidden search passes', wScale: 'Weight scale', maxHidden: 'Max hidden neurons' };
+  iter: 'Hidden search passes', wScale: 'Weight scale', maxHidden: 'Max hidden neurons',
+  hidden: 'Neurons per layer (2 layers)', lr: 'Learning rate', steps: 'Frames per update', epochs: 'Epochs per update', batch: 'Minibatch size',
+  gamma: 'Gamma (how far ahead)', lambda: 'GAE lambda', clip: 'Clip range', entCoef: 'Entropy bonus', logStd0: 'Starting log std' };
 function fillSettings() {
   $('setFields').innerHTML = Object.keys(LABELS).filter(k => k in S.P).map(k =>
     `<label class="field">${LABELS[k]}<input type="number" step="any" data-k="${k}" value="${S.P[k]}"></label>`).join('');
@@ -290,7 +299,7 @@ function fillSettings() {
 $('applyBtn').onclick = () => {
   const c = {};
   for (const el of $('setFields').querySelectorAll('input')) if (el.value !== '' && isFinite(+el.value)) c[el.dataset.k] = +el.value;
-  for (const k of ['pop', 'episodes', 'newLevelsEvery', 'stag', 'initDepth', 'maxDepth', 'iter', 'maxHidden']) if (k in c) c[k] = Math.max(1, Math.round(c[k]));
+  for (const k of ['pop', 'episodes', 'newLevelsEvery', 'stag', 'initDepth', 'maxDepth', 'iter', 'maxHidden', 'hidden', 'steps', 'epochs', 'batch']) if (k in c) c[k] = Math.max(1, Math.round(c[k]));
   if ('pop' in c) c.pop = Math.max(10, c.pop);
   S.custom[S.method] = c; reset();
 };
@@ -299,8 +308,18 @@ $('defaultsBtn').onclick = () => { delete S.custom[S.method]; reset(); };
 /* ---------------- neat-python style log ---------------- */
 let logStarted = false;
 const pad = (v, n) => String(v).padStart(n);
+function sb3(m) { // the table Stable-Baselines3 prints for PPO
+  const q = m.ppo, fmt = v => (Number.isInteger(v) ? String(v) : Math.abs(v) >= 1000 || (Math.abs(v) < 1e-3 && v) ? v.toExponential(2) : v.toPrecision(3));
+  const rows = [['rollout/', ''], ['   ep_len_mean', q.ep_len_mean], ['   ep_rew_mean', q.ep_rew_mean], ['   best_' + (envs[S.envId].scoreName || 'score'), m.score],
+    ['time/', ''], ['   fps', q.fps], ['   iterations', q.iterations], ['   time_elapsed', Math.round(S.times.reduce((t, x) => t + x, 0))], ['   total_timesteps', q.total_timesteps],
+    ['train/', ''], ['   approx_kl', q.approx_kl], ['   clip_fraction', q.clip_fraction], ['   entropy_loss', q.entropy_loss], ['   explained_variance', q.explained_variance],
+    ['   learning_rate', q.learning_rate], ['   policy_gradient_loss', q.policy_gradient_loss], ['   std', q.std], ['   value_loss', q.value_loss]];
+  const line = '-'.repeat(41);
+  return ['\n' + line, ...rows.map(([k, v]) => `| ${k.padEnd(24)}| ${(v === '' ? '' : fmt(v)).padEnd(12)}|`), line];
+}
 function log(m) {
   S.times.push(m.time);
+  if (m.ppo) return appendLog(sb3(m));
   const recent = S.times.slice(-10), avg = recent.reduce((t, x) => t + x, 0) / recent.length;
   const b = m.top[0], champ = m.species.find(s => s.champ) || {};
   const L = [`\n ****** Running generation ${m.gen} ****** \n`,
@@ -315,9 +334,12 @@ function log(m) {
     ...m.species.map(s => `  ${pad(s.id, 4)}  ${pad(s.age, 3)}  ${pad(s.size, 4)}  ${pad(s.fit.toFixed(3), 9)}  ${pad(s.adj.toFixed(3), 7)}  ${pad(s.stag, 4)}`),
     `Total extinctions: ${m.extinct}`,
     `Generation time: ${m.time.toFixed(3)} sec (${avg.toFixed(3)} average)`];
+  appendLog(L);
+}
+function appendLog(L) {
   const el = $('log'), atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
   let txt = (logStarted ? el.textContent : '') + L.join('\n') + '\n';
-  if (txt.length > 60000) txt = txt.slice(txt.indexOf('\n ******', txt.length - 50000)); // keep the last ~50 KB
+  if (txt.length > 60000) txt = txt.slice(txt.indexOf('\n\n', txt.length - 50000)); // keep the last ~50 KB
   el.textContent = txt; logStarted = true;
   if (atEnd) el.scrollTop = el.scrollHeight;
 }
@@ -340,8 +362,8 @@ function newRound() {
 }
 function roundInfo() { // which generation is on screen, and whether a newer one is waiting
   if (!S.lineup) return;
-  const wait = S.pending && S.pending.gen !== S.lineup.gen ? ' · gen ' + S.pending.gen + ' up next' : '';
-  $('gameInfo').textContent = 'gen ' + S.lineup.gen + ' top ' + S.show + wait;
+  const unit = S.method === 'ppo' ? 'update ' : 'gen ', wait = S.pending && S.pending.gen !== S.lineup.gen ? ' · ' + unit + S.pending.gen + ' up next' : '';
+  $('gameInfo').textContent = unit + S.lineup.gen + (S.method === 'ppo' ? '' : ' top ' + S.show) + wait;
 }
 let idle = 0;
 function frame() {
@@ -371,7 +393,7 @@ function frame() {
     ctx.fillText(S.running ? 'First generation is training…' : 'Press Train to start evolving', env.width / 2, env.height / 2); ctx.textAlign = 'left';
   }
   ctx.restore();
-  const who = S.lineup ? R.map(r => `<span class="${r.alive ? '' : 'dead'}"><i style="background:${COLORS[r.color]}"></i>${PLACE[r.color]} · fit ${r.fit.toFixed(0)} · ${r.game.score} ${env.scoreName || ""}</span>`).join('') : '';
+  const who = S.lineup ? R.map(r => `<span class="${r.alive ? '' : 'dead'}"><i style="background:${COLORS[r.color]}"></i>${S.method === 'ppo' ? 'policy · avg reward' : PLACE[r.color] + ' · fit'} ${r.fit.toFixed(0)} · ${r.game.score} ${env.scoreName || ""}</span>`).join('') : '';
   if ($('who').innerHTML !== who) $('who').innerHTML = who;
   drawBrain();
   requestAnimationFrame(frame);

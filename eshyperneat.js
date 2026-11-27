@@ -1,4 +1,4 @@
-// NEAT and ES-HyperNEAT in plain JavaScript. Runs in the browser; no build step.
+// NEAT and ES-HyperNEAT in plain JavaScript (PPO lives in ppo.js). Runs in the browser; no build step.
 //  NEAT:         the genome is the brain itself.
 //  ES-HyperNEAT: NEAT evolves a CPPN (a pattern); a quadtree search over it places the neurons and links.
 export const C_IN = 6, C_OUT = 6; // CPPN inputs 0..5 = x1 y1 x2 y2 distance bias; node 6 is the output
@@ -11,8 +11,11 @@ export const METHODS = {
   neat: { name: 'NEAT', wProb: 0.8, wRate: 0.3, wPower: 0.2, wReplace: 0.02, addNode: 0.03, addConn: 0.08, toggle: 0.01, actMut: 0 },
   es: { name: 'ES-HyperNEAT', wProb: 0.6, wRate: 0.1, wPower: 0.1, wReplace: 0.005, addNode: 0.02, addConn: 0.03, toggle: 0.005, actMut: 0.02,
     initDepth: 2, maxDepth: 3, varThr: 0.03, bandThr: 0.2, iter: 1, wScale: 3, direct: true, maxHidden: 120 },
+  // PPO (ppo.js): hidden = neurons per layer (2 layers), steps = frames played per update, batch = minibatch size,
+  // gamma = how far ahead it cares, lambda = advantage smoothing, clip = how far one update may move the policy.
+  ppo: { name: 'PPO', hidden: 16, lr: 0.001, steps: 2048, epochs: 10, batch: 64, gamma: 0.99, lambda: 0.95, clip: 0.2, entCoef: 0, logStd0: 0 },
 };
-export const settingsFor = method => ({ ...COMMON, ...METHODS[method], method });
+export const settingsFor = method => ({ ...(method === 'ppo' ? {} : COMMON), ...METHODS[method], method }); // PPO has no population
 
 const rnd = Math.random, ri = n => Math.floor(rnd() * n);
 const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(6.283185 * rnd());
@@ -355,7 +358,7 @@ export class Net {
     this.val = new Float64Array(d.n);
     this.tmp = new Float64Array(d.n);
   }
-  data() { return { n: this.n, nIn: this.nIn, nOut: this.nOut, edges: this.edges, groups: this.groups, pos: this.pos, nHid: this.nHid }; }
+  data() { return { n: this.n, nIn: this.nIn, nOut: this.nOut, edges: this.edges, groups: this.groups, pos: this.pos, nHid: this.nHid, linearOut: this.linearOut }; }
   reset() { this.val.fill(0); }
   step(x) {
     const v = this.val, t = this.tmp;
@@ -366,7 +369,7 @@ export class Net {
         const L = this.inc[k];
         let s = 0;
         for (let j = 0; j < L.length; j += 2) s += v[L[j]] * L[j + 1];
-        t[k] = Math.tanh(s);
+        t[k] = this.linearOut && k >= this.n - this.nOut ? Math.max(-1, Math.min(1, s)) : Math.tanh(s); // PPO's outputs are linear
       }
       for (let k = a; k < b; k++) v[k] = t[k];
     }

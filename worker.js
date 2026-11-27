@@ -1,5 +1,6 @@
 // Runs evolution in the background so the page stays smooth.
 import { Neat, makeNet, settingsFor } from './eshyperneat.js';
+import { PPO } from './ppo.js';
 import envs from './envs/index.js';
 
 let neat = null, env = null, P = null, running = false, busy = false;
@@ -56,10 +57,16 @@ async function loop() {
   if (busy) return;
   busy = true;
   while (running) {
-    const t0 = performance.now(), n = neat, res = await generation(n, env, P, async f => { postMessage({ type: 'progress', f }); await tick(); });
-    if (n !== neat) continue; // reset while this generation ran
-    n.epoch();
-    postMessage({ type: 'gen', ...res, species: n.info, extinct: n.extinct, time: (performance.now() - t0) / 1000 });
+    const t0 = performance.now(), n = neat, progress = async f => { postMessage({ type: 'progress', f }); await tick(); };
+    if (n instanceof PPO) { // one PPO update per report
+      const res = await n.next(progress);
+      if (n === neat) postMessage({ type: 'gen', ...res, time: (performance.now() - t0) / 1000 });
+    } else {
+      const res = await generation(n, env, P, progress);
+      if (n !== neat) continue; // reset while this generation ran
+      n.epoch();
+      postMessage({ type: 'gen', ...res, species: n.info, extinct: n.extinct, time: (performance.now() - t0) / 1000 });
+    }
     await tick();
   }
   busy = false;
@@ -68,9 +75,10 @@ async function loop() {
 if (typeof self !== 'undefined' && typeof WorkerGlobalScope !== 'undefined') {
   self.onmessage = e => {
     const m = e.data;
-    if (m.cmd === 'reset') { running = false; env = envs[m.env]; P = { ...settingsFor(m.P.method), ...m.P }; neat = newNeat(P, env); }
-    if (m.cmd === 'load') { running = false; env = envs[m.save.env]; P = { ...settingsFor(m.save.P.method), ...m.save.P }; neat = Neat.fromJSON(m.save.neat, P); }
-    if (m.cmd === 'save') postMessage({ type: 'state', neat: neat.toJSON(), P, auto: m.auto });
+    if (m.cmd === 'reset') { running = false; env = envs[m.env]; P = { ...settingsFor(m.P.method), ...m.P }; neat = P.method === 'ppo' ? new PPO(P, env) : newNeat(P, env); }
+    if (m.cmd === 'load') { running = false; env = envs[m.save.env]; P = { ...settingsFor(m.save.P.method), ...m.save.P }; const d = m.save.state || m.save.neat;
+      neat = P.method === 'ppo' ? PPO.fromJSON(d, P, env) : Neat.fromJSON(d, P); }
+    if (m.cmd === 'save') postMessage({ type: 'state', state: neat.toJSON(), P, auto: m.auto });
     if (m.cmd === 'start') { running = true; loop(); }
     if (m.cmd === 'pause') running = false;
   };

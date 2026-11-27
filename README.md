@@ -5,6 +5,8 @@ Evolves neural-network brains right in the browser. Pick the method per run:
 - **NEAT** (default): the genome is the brain. Best for small control tasks like Flappy Bird.
 - **ES-HyperNEAT**: NEAT evolves a pattern (a CPPN), and a quadtree search over it decides where neurons go
   and how they link. Best when there are many inputs laid out in space (sensor arcs, grids, symmetric bodies).
+- **PPO**: reinforcement learning. One actor-critic network (2 hidden layers) learns by trial and error, with
+  hand-written backprop and Adam. Its log follows Stable-Baselines3.
 
 Each method has tested defaults; the Settings panel at the bottom lets you change them.
 Saves (one slot per run, kept in your browser, auto-updated every 10 generations) let you resume later;
@@ -21,7 +23,8 @@ Run it locally with any static server:
 ## Files
 
 - `eshyperneat.js`: NEAT, the quadtree substrate search for ES-HyperNEAT, settings for both, and the brain (`Net`).
-- `worker.js`: runs evolution in a Web Worker so the page stays smooth. Levels (pipe layouts) change every `newLevelsEvery` generations.
+- `ppo.js`: PPO (actor-critic network, GAE, clipped objective, Adam).
+- `worker.js`: runs training in a Web Worker so the page stays smooth. Levels (pipe layouts) change every `newLevelsEvery` generations.
 - `index.html`: the page: champion replay, live brain, stats, fitness curve.
 - `envs/`: one file per game. `envs/index.js` lists them.
 
