@@ -37,10 +37,10 @@ GitHub Actions publishes the site to GitHub Pages on every push to `main`
 
 ## Train on GitHub (no battery needed)
 
-On the page, switch **Local** to **GitHub** next to the Train button: Train then starts training on GitHub (continuing
-the latest GitHub save of that game and method), Pause stops it (it saves first), and the screen shows GitHub's live
-progress. This needs a fine-grained GitHub token, pasted once per device (Actions: Read and write, this repo only);
-it is stored only in that browser. Without a token you can do the same from the Actions tab:
+On the page, **Train on GitHub** (next to Save) starts training the selected game and method on GitHub, continuing
+the latest GitHub save of that game and method; it becomes **Pause GitHub** while running (pausing saves first).
+It needs a fine-grained GitHub token, pasted once per device (Actions: Read and write, this repo only), stored only
+in that browser. Without a token you can do the same from the Actions tab:
 
 Actions tab -> **Train** -> Run workflow: pick a game, a method (or `all`) and minutes per round (up to 340).
 With **keep running** (on by default) each round starts the next one from where it stopped, until you press

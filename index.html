@@ -90,12 +90,10 @@ footer code{font:12px var(--mono);color:var(--ink)}
     <select id="methodSel" aria-label="Method" title="NEAT evolves the brain directly. ES-HyperNEAT evolves a pattern that grows the brain; best for many inputs laid out in space. PPO is reinforcement learning: one brain learns from trial and error. CMA-ES evolves the weights of a fixed network. SNAP is our own: small growing networks with gentle, self-tuning mutations. SNAP2 adds momentum, racing and lifetime learning. All trains every method side by side.">
       <option value="neat">NEAT</option><option value="es">ES-HyperNEAT</option><option value="ppo">PPO</option><option value="cma">CMA-ES</option><option value="snap">SNAP (ours)</option><option value="snap2">SNAP2 (ours + learning)</option><option value="all">All (compare)</option>
     </select>
-    <select id="whereSel" aria-label="Where to train" title="Local: train in this browser. GitHub: train on GitHub's computers (keeps running when this page is closed).">
-      <option value="local">Local</option><option value="github">GitHub</option>
-    </select>
     <button id="trainBtn" class="primary">Train</button>
     <button id="resetBtn" title="Start a fresh run">New</button>
     <button id="saveBtn" title="Save this run so you can resume it later">Save</button>
+    <button id="ghBtn" title="Train the selected game and method on GitHub's computers. Keeps running after you close the page; Pause saves first.">Train on GitHub</button>
     <select id="showSel" aria-label="Birds to show" title="Watch the best brain, or the top few of the last generation side by side">
       <option value="1">Best only</option><option value="2">Top 2</option><option value="3">Top 3</option><option value="4">Top 4</option>
     </select>
@@ -220,7 +218,7 @@ function reset(save) {
   $('tScoreName').textContent = 'Best ' + (env.scoreName || 'score');
   for (const id of ['tBest', 'tMean', 'tScore', 'tSpecies']) $(id).textContent = '–';
   $('tGen').textContent = '0'; $('brainInfo').textContent = ''; $('gameInfo').textContent = 'press Train';
-  $('trainBtn').textContent = 'Train'; $('prog').style.width = '0'; updateTrainBtn();
+  $('trainBtn').textContent = 'Train'; $('prog').style.width = '0';
   $('log').textContent = settingsFor(S.method).name + '. Press Train. Each generation prints a report here, like neat-python.'; logStarted = false;
   const ppo = S.method === 'ppo', cma = S.method === 'cma', snap = S.method === 'snap' || S.method === 'snap2';
   $('tExtraTile').hidden = true; $('tExtra2Tile').hidden = true; document.querySelector('.tiles').classList.remove('six'); // PPO: one learner, no generations or population
@@ -262,7 +260,7 @@ function resetAll(cache) {
   $('showSel').hidden = true; $('brainSel').hidden = false;
   $('brainSel').innerHTML = ALL.map(m => `<option value="${m}">${mName(m)}</option>`).join('');
   $('brainInfo').textContent = ''; $('gameInfo').textContent = 'press Train';
-  $('trainBtn').textContent = 'Train'; $('prog').style.width = '0'; updateTrainBtn();
+  $('trainBtn').textContent = 'Train'; $('prog').style.width = '0';
   $('log').textContent = 'All six methods train at the same time, each in its own thread, on the same game. Press Train.'; logStarted = false;
   if (cache) {
     for (const t of S.all) if (t.hist.length) $(ALL_TILES[t.i]).innerHTML = `${t.best.toFixed(0)}<small> · avg ${t.mean.toFixed(0)}</small>`;
@@ -325,7 +323,6 @@ function onWorker(e) {
   if (!S.perfectSaved && isPerfect(m.mean)) { S.perfectSaved = true; S.worker.postMessage({ cmd: 'save', auto: 'perfect' }); } // once per run
 }
 $('trainBtn').onclick = () => {
-  if (S.where === 'github') return ghToggle();
   if (S.watching) { $('log').textContent = 'This is a live view of training on GitHub. Press New to train on this device instead.'; return; }
   S.running = !S.running;
   for (const w of S.all ? S.all.map(t => t.worker) : [S.worker]) w.postMessage({ cmd: S.running ? 'start' : 'pause' });
@@ -333,8 +330,8 @@ $('trainBtn').onclick = () => {
   $('trainBtn').textContent = S.running ? 'Pause' : 'Train';
 };
 $('resetBtn').onclick = () => reset();
-$('envSel').onchange = e => { S.envId = e.target.value; S.method = envs[S.envId].method || 'neat'; reset(); ghRefresh(); };
-$('methodSel').onchange = e => { S.method = e.target.value; reset(); ghRefresh(); };
+$('envSel').onchange = e => { S.envId = e.target.value; S.method = envs[S.envId].method || 'neat'; reset(); };
+$('methodSel').onchange = e => { S.method = e.target.value; reset(); };
 $('showSel').onchange = e => { S.show = +e.target.value; newRound(); };
 $('speedBtn').onclick = () => { S.speed = S.speed >= 8 ? 1 : S.speed * 2; $('speedBtn').textContent = S.speed + '×'; };
 
@@ -489,7 +486,7 @@ function showLive(e) {
 setInterval(() => { if (!document.hidden) listGitHub(); }, 120000);
 
 /* ---------------- GitHub mode: the Train button starts / pauses training on GitHub ---------------- */
-const TOKEN_KEY = 'eshyperneat-gh-token', WHERE_KEY = 'eshyperneat-where', ACTIVE = ['queued', 'in_progress', 'waiting', 'requested', 'pending'];
+const TOKEN_KEY = 'eshyperneat-gh-token', ACTIVE = ['queued', 'in_progress', 'waiting', 'requested', 'pending'];
 const setLocal = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { /* storage blocked */ } };
 let ghToken = (() => { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } })();
 const ghState = { running: false, runs: [], busy: '' };
@@ -500,46 +497,30 @@ async function gh(p, o = {}) { // the GitHub API with the user's token
   if (!r.ok) throw new Error('http ' + r.status);
   return r.status === 202 || r.status === 204 ? null : o.raw ? r.text() : r.json();
 }
-function updateTrainBtn() {
-  if (S.where !== 'github') return;
-  $('trainBtn').textContent = ghState.busy === 'starting' ? 'Starting…' : ghState.busy === 'stopping' ? 'Saving…' : ghState.running ? 'Pause GitHub' : 'Train on GitHub';
+function updateTrainBtn() { // the Train on GitHub button
+  $('ghBtn').textContent = ghState.busy === 'starting' ? 'Starting…' : ghState.busy === 'stopping' ? 'Saving…' : ghState.running ? 'Pause GitHub' : 'Train on GitHub';
 }
+let wantToken = false;
 function showToken() {
-  const need = S.where === 'github' && !ghToken;
+  const need = wantToken && !ghToken;
   $('ghTokenBox').hidden = !need; $('ghTokenNote').hidden = !ghToken;
   if (GH) $('ghRepoName').textContent = GH.split('/')[1];
   if (need) { $('ghBox').hidden = false; $('ghBox').scrollIntoView({ behavior: 'smooth' }); }
 }
-async function ghRefresh() {
-  if (S.where !== 'github') return;
-  updateTrainBtn();
-  if (!GH) { $('log').textContent = 'GitHub mode works on the published page (github.io).'; return; }
-  if (!ghToken) { showToken(); return; }
+async function ghRefresh() { // is GitHub training right now? (keeps the button up to date)
+  if (!GH || !ghToken) return updateTrainBtn();
   try {
     const runs = (await gh('actions/workflows/train.yml/runs?per_page=6')).workflow_runs || [];
     ghState.runs = runs.filter(r => ACTIVE.includes(r.status)); ghState.running = ghState.runs.length > 0;
     if ((ghState.busy === 'starting' && ghState.running) || (ghState.busy === 'stopping' && !ghState.running)) ghState.busy = '';
   } catch (e) {
-    if (e.message === 'token') { $('log').textContent = 'GitHub did not accept the token. Paste a new one (Actions: Read and write, this repo).'; ghToken = ''; setLocal(TOKEN_KEY, null); showToken(); }
-    return updateTrainBtn();
+    if (e.message === 'token') { setSaveMsg('GitHub did not accept the token. Paste a new one (Actions: Read and write, this repo).'); ghToken = ''; setLocal(TOKEN_KEY, null); wantToken = true; showToken(); }
   }
-  updateTrainBtn();
-  // show the newest live snapshot of the selected game and method (for All, whichever method updated last)
-  const ms = $('methodSel').value === 'all' ? ALL : [$('methodSel').value];
-  let best = null;
-  for (const m of ms) {
-    try { const e = JSON.parse(await gh(`contents/${m}.json?ref=live`, { raw: true })); if (e.game === S.envId && (!best || e.updated > best.updated)) best = e; } catch (e) { /* none yet */ }
-  }
-  if (best && best.lineup) {
-    if (S.watching !== best.method) watchLive(best, best.method, 'GitHub', 'every 30 seconds'); else showLive(best);
-    $('log').textContent = `${ghState.running ? 'Training on GitHub' : 'Paused on GitHub'}: ${best.name}, ${best.method === 'ppo' ? 'update' : 'generation'} ${best.gen}, ` +
-      `average ${best.avg != null ? best.avg.toFixed(1) : '–'}, trained ${dur(best.minutes)}. Updated ${ago(best.updated)}. Press ${ghState.running ? 'Pause GitHub to stop (it saves first)' : 'Train on GitHub to continue'}.`;
-  } else if (!S.watching) $('log').textContent = ghState.running ? 'Training on GitHub has started. The first progress shows up within a few minutes.' : 'Press Train on GitHub to start. It keeps running after you close this page.';
   updateTrainBtn();
 }
 async function ghToggle() {
-  if (!GH) return ghRefresh();
-  if (!ghToken) return showToken();
+  if (!GH) { setSaveMsg('Train on GitHub works on the published page (github.io).'); return; }
+  if (!ghToken) { wantToken = true; return showToken(); }
   if (ghState.busy) return;
   try {
     if (ghState.running) { // pause: cancel the round; GitHub saves before stopping
@@ -557,30 +538,23 @@ async function ghToggle() {
       const inputs = { game: S.envId, method, minutes: '330', keep_running: 'true' };
       if (resume) inputs.resume = resume;
       await gh('actions/workflows/train.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs }) });
-      $('log').textContent = resume ? 'Continuing on GitHub from the latest save. Progress shows up within a few minutes.' : 'Starting a new run on GitHub. Progress shows up within a few minutes.';
+      setSaveMsg(resume ? 'Continuing on GitHub from the latest save. Its progress shows under On GitHub within a few minutes.' : 'Started on GitHub. Its progress shows under On GitHub within a few minutes.');
     }
   } catch (e) {
     ghState.busy = '';
-    $('log').textContent = e.message === 'token' ? 'GitHub did not accept the token (it needs Actions: Read and write on this repo).' : 'GitHub did not answer: ' + e.message;
+    setSaveMsg(e.message === 'token' ? 'GitHub did not accept the token (it needs Actions: Read and write on this repo).' : 'GitHub did not answer: ' + e.message);
   }
   updateTrainBtn();
-  setTimeout(ghRefresh, 5000); setTimeout(ghRefresh, 20000);
+  setTimeout(() => { ghRefresh(); listGitHub(); }, 5000); setTimeout(() => { ghRefresh(); listGitHub(); }, 20000);
 }
-function setWhere(w, init = false) {
-  S.where = w; setLocal(WHERE_KEY, w); $('whereSel').value = w;
-  const gm = w === 'github';
-  $('resetBtn').hidden = gm; $('saveBtn').hidden = gm; // GitHub saves by itself
-  if (gm) { if (S.running) $('trainBtn').click(); ghState.busy = ''; showToken(); ghRefresh(); }
-  else { showToken(); if (!init) reset(); }
-}
-$('whereSel').onchange = e => setWhere(e.target.value);
+$('ghBtn').onclick = ghToggle;
 $('ghTokenSave').onclick = () => {
   const t = $('ghToken').value.trim();
   if (!t) return;
-  ghToken = t; setLocal(TOKEN_KEY, t); $('ghToken').value = ''; showToken(); ghRefresh();
+  ghToken = t; setLocal(TOKEN_KEY, t); $('ghToken').value = ''; showToken(); ghRefresh().then(() => { if (!ghState.running) ghToggle(); });
 };
 $('ghTokenForget').onclick = e => { e.preventDefault(); ghToken = ''; setLocal(TOKEN_KEY, null); showToken(); updateTrainBtn(); };
-setInterval(() => { if (S.where === 'github' && !document.hidden) ghRefresh(); }, 30000);
+setInterval(() => { if (ghToken && !document.hidden) ghRefresh(); }, 30000);
 
 /* ---------------- resume cache: the current session, kept automatically ---------------- */
 const CACHE_KEY = 'eshyperneat-cache';
@@ -862,7 +836,7 @@ function drawChart() {
 addEventListener('resize', drawChart);
 if (!resumeCache()) reset();
 listSaves(); listGitHub(); drawChart(); requestAnimationFrame(frame);
-setWhere((() => { try { return localStorage.getItem(WHERE_KEY) === 'github' ? 'github' : 'local'; } catch (e) { return 'local'; } })(), true);
+showToken(); ghRefresh();
 </script>
 </body>
 </html>
