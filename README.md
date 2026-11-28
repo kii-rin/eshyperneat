@@ -18,7 +18,7 @@ Evolves neural-network brains right in the browser. Pick the method per run:
   with 2-4 link brains.
 - **SNAP2** (ours + learning): SNAP evolution and a PPO learner share the time. Whichever is ahead on fresh unseen
   levels gets more of the time; when the learner is competitive its network is planted into the population as a SNAP
-  brain, so evolution can keep growing, pruning and mirroring it. The champion only changes when a newcomer beats it on
+  brain (when it leads, into the weakest quarter of the population), so the average catches up and evolution can keep growing, pruning and mirroring it. The champion only changes when a newcomer beats it on
   two separate sets of unseen levels. The evolution part adds momentum (a lineage reuses the last weight change that
   worked) and racing (every brain plays one level, only the top 20% play all). SNAP is unchanged.
   Fair test (same 90 s each, then the champion plays 10 levels it never saw, average of 2-4 runs):

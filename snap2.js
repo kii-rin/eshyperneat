@@ -1,8 +1,8 @@
 // SNAP2: SNAP plus learning. SNAP itself (snap.js) is unchanged.
 // Two engines share the time: SNAP evolution (with momentum and racing, below) and a PPO learner.
 //  - time split: whichever engine is ahead on fresh unseen levels gets more of the time (and the faster improver too)
-//  - planting: when the learner is competitive, its network is copied into the population as a SNAP brain,
-//    so evolution can keep growing, pruning and mirroring it
+//  - planting: when the learner is competitive, its network is copied into the population as a SNAP brain
+//    (when it leads, into the weakest quarter), so evolution can keep growing, pruning and mirroring it
 //  - champion: a newcomer must beat the current champion on two separate sets of unseen levels before it takes over
 // Evolution part (SNAP2Core): SNAP plus ideas borrowed from gradient learning.
 //  1. momentum: each lineage remembers the last weight change that worked and keeps nudging that way
@@ -272,7 +272,10 @@ export class SNAP2 extends SNAP2Core {
     const res = await super.next(onProgress, playEpisode); // one SNAP generation (momentum, racing, ring)
     const evoT = performance.now() - t0, slice = evoT * this.f / (1 - this.f), t1 = performance.now();
     let it = 0;
-    do { await this.learner.next(null); it++; } while (performance.now() - t1 < slice);
+    do { // the learner's turn; reporting progress also lets the page's messages (Save, Pause) through meanwhile
+      await this.learner.next(null); it++;
+      if (onProgress) await onProgress(Math.min(1, (performance.now() - t1) / slice));
+    } while (performance.now() - t1 < slice);
     const lrnT = performance.now() - t1;
     // how good is each engine now, on this generation's levels
     const base = Math.floor(res.gen / P.newLevelsEvery), seeds = Array.from({ length: P.episodes }, (_, k) => base * 1000 + k + 1);
@@ -294,7 +297,10 @@ export class SNAP2 extends SNAP2Core {
     if (rL > 1.5 * rE && rL > 0) target += 0.1; else if (rE > 1.5 * rL && rE > 0) target -= 0.1;
     this.f = Math.max(0.15, Math.min(0.95, 0.5 * this.f + 0.5 * target));
     // plant the learner into the population when it is competitive
-    if (lfit >= res.mean || vL >= vE) { const i = Math.floor(Math.random() * this.pop.length); this.pop[i] = this.plant(); this.planted++; }
+    // when it leads, it takes over the weakest spots (plantShare of them), so the whole population catches up
+    const N = this.pop.length, k = vL >= vE ? Math.max(1, Math.round((P.plantShare ?? 0.25) * N)) : lfit >= res.mean ? 1 : 0;
+    const weak = [...this.pop.keys()].filter(i => !(this.pop[i].parentFit >= lfit)).sort((a, b) => (this.pop[a].parentFit ?? -1e9) - (this.pop[b].parentFit ?? -1e9));
+    for (const i of weak.slice(0, k)) { this.pop[i] = this.plant(); this.pop[i].parentFit = lfit; this.planted++; }
     // champion (hall of fame): a challenger must win on two separate sets of unseen levels before it takes over
     if (this.hof) { const v = val(new Net(this.hof.net)); this.hof.sum += v; this.hof.n++; this.hof.val = v; }
     const ch = this.chal;
