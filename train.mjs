@@ -5,7 +5,7 @@
 //   node train.mjs --index saves          (rebuilds saves/index.json, the list the page shows)
 //   node train.mjs --publish out          (moves new saves into saves/, replacing the save each one continued from)
 // --live <file>: also write a small live snapshot (progress + current best brains) every 2 minutes, for the page.
-// Stopping (Ctrl-C, or Cancel on GitHub) saves first. To train on your own PC with the page, use server.mjs.
+// Stopping (Ctrl-C, or Cancel on GitHub) saves first.
 import fs from 'node:fs';
 import path from 'node:path';
 import { Session, buildIndex, round } from './session.mjs';

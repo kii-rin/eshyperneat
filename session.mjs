@@ -1,4 +1,4 @@
-// One training run in Node, shared by train.mjs (GitHub Actions) and server.mjs (your PC).
+// One training run in Node, used by train.mjs (GitHub Actions).
 // Builds the method's trainer (new or from a save), steps it, and produces saves and live snapshots
 // in the same formats the page uses.
 import fs from 'node:fs';

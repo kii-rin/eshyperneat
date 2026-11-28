@@ -71,7 +71,7 @@ jobs:
           MINUTES: ${{ inputs.minutes }}
         run: |
           mkdir -p out live
-          ( while sleep 300; do tools/push-live.sh live/live.json; done ) & PUSHER=$!
+          ( while sleep 120; do tools/push-live.sh live/live.json; done ) & PUSHER=$!
           if [[ "$ENTRY" == file:* ]]; then node train.mjs --resume "${ENTRY#file:}" --minutes "$MINUTES" --out out --live live/live.json &
           else node train.mjs --game "$GAME" --method "$ENTRY" --minutes "$MINUTES" --out out --live live/live.json & fi
           NODE=$!
