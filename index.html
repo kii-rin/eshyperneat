@@ -435,7 +435,7 @@ const LABELS = { pop: 'Population', episodes: 'Runs per brain', newLevelsEvery: 
   costLink: 'Energy per link', costCross: 'Energy per link across halves', costPath: 'Energy per extra path step',
   momentum: 'Momentum (reuse last good change)', race: 'Share playing every level', tuneTop: 'Brains that learn each gen',
   tuneSteps: 'Learning frames per brain', tuneEpochs: 'Learning rounds per brain', noise: 'Starting exploration noise',
-  tuneLr: 'Learning rate', startHidden: 'Hidden neurons at start' };
+  tuneLr: 'Learning rate', startHidden: 'Hidden neurons at start', share0: 'Learner time share at start', valLevels: 'Unseen levels for judging' };
 function fillSettings() {
   if (S.all) { $('setFields').innerHTML = '<p class="help">All uses each method\'s own settings. Pick one method to change them.</p>'; return; }
   $('setFields').innerHTML = Object.keys(LABELS).filter(k => k in S.P).map(k =>
@@ -445,7 +445,9 @@ $('applyBtn').onclick = () => {
   const c = {};
   for (const el of $('setFields').querySelectorAll('input')) if (el.value !== '' && isFinite(+el.value)) c[el.dataset.k] = +el.value;
   const rawPop = c.pop;
-  for (const k of ['pop', 'episodes', 'newLevelsEvery', 'stag', 'initDepth', 'maxDepth', 'iter', 'maxHidden', 'hidden', 'steps', 'epochs', 'batch', 'radius', 'tuneTop', 'tuneSteps', 'tuneEpochs']) if (k in c) c[k] = Math.max(1, Math.round(c[k]));
+  for (const k of ['pop', 'episodes', 'newLevelsEvery', 'stag', 'initDepth', 'maxDepth', 'iter', 'maxHidden', 'hidden', 'steps', 'epochs', 'batch', 'radius', 'tuneSteps', 'tuneEpochs', 'valLevels']) if (k in c) c[k] = Math.max(1, Math.round(c[k]));
+  if ('tuneTop' in c) c.tuneTop = Math.max(0, Math.round(c.tuneTop));
+  if ('share0' in c) c.share0 = Math.max(0.15, Math.min(0.95, c.share0));
   if ('pop' in c) c.pop = S.method === 'cma' && rawPop === 0 ? 0 : Math.max(10, c.pop);
   if ('startHidden' in c) c.startHidden = Math.max(0, Math.round(c.startHidden)); // CMA-ES: 0 = standard size
   S.custom[S.method] = c; reset();
@@ -492,7 +494,7 @@ function neatReport(m) { // the block neat-python prints each generation
 function extraCols(m) { // what else is worth a glance, per method
   if (m.ppo) return [['ep len', m.ppo.ep_len_mean.toFixed(0), 7], ['kl', m.ppo.approx_kl.toFixed(3), 6], ['std', m.ppo.std.toFixed(2), 5]];
   if (m.cma) return [['sigma', m.cma.sigma.toFixed(3), 6], ['axis', m.cma.axisRatio.toFixed(1), 6]];
-  if (m.snap) return [['brain', `${m.snap.bestHidden}h/${m.snap.bestLinks}l`, 8], ...(m.snap.tuneTop !== undefined ? [['learned', `${m.snap.tuned}/${m.snap.tuneTop}`, 7]] : [])];
+  if (m.snap) return [['brain', `${m.snap.bestHidden}h/${m.snap.bestLinks}l`, 8], ...(m.snap.learner ? [['learner', `${Math.round(m.snap.learner.share * 100)}%`, 7]] : [])];
   return [['species', String(m.species.length), 7]];
 }
 function log(m) {

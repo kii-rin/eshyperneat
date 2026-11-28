@@ -43,7 +43,7 @@ export function build(g, nIn, nOut) { // also used by SNAP2
   groups.push([ni + hid.length, pos.length]);
   let outDepth = 1; // longest path into an output, in links
   for (const [s, t] of g.links) if (t >= ni && t < ni + nOut && depth.has(s)) outDepth = Math.max(outDepth, depth.get(s) + 1);
-  const net = new Net({ n: pos.length, nIn, nOut, edges, groups, pos, nHid: hid.length });
+  const net = new Net({ n: pos.length, nIn, nOut, edges, groups, pos, nHid: hid.length, linearOut: !!g.linearOut }); // linearOut: SNAP2's planted learners
   net.pathLen = outDepth; net.halves = true; net.linkIdx = linkIdx; // the brain view draws the two halves
   net.cross = g.links.filter(([s, t]) => side.has(s) && side.has(t) && side.get(s) !== side.get(t)).length;
   return net;
@@ -77,7 +77,7 @@ export class SNAP {
     const P = this.P;
     return P.costNode * net.nHid + P.costLink * net.edges.length + P.costCross * net.cross + P.costPath * (net.pathLen - 1);
   }
-  static copy(g) { return { nodes: g.nodes.map(n => ({ ...n })), links: g.links.map(l => l.slice()), sigma: g.sigma, stuck: g.stuck, fit: 0, adj: 0 }; }
+  static copy(g) { return { nodes: g.nodes.map(n => ({ ...n })), links: g.links.map(l => l.slice()), sigma: g.sigma, stuck: g.stuck, fit: 0, adj: 0, ...(g.linearOut ? { linearOut: true } : {}) }; }
 
   /** How differently would the child act? Mean output change on the parent's recorded situations. */
   divergence(parentOut, child) {

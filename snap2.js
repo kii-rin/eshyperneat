@@ -1,4 +1,10 @@
-// SNAP2: SNAP plus three ideas borrowed from gradient learning. SNAP itself (snap.js) is unchanged.
+// SNAP2: SNAP plus learning. SNAP itself (snap.js) is unchanged.
+// Two engines share the time: SNAP evolution (with momentum and racing, below) and a PPO learner.
+//  - time split: whichever engine is ahead on fresh unseen levels gets more of the time (and the faster improver too)
+//  - planting: when the learner is competitive, its network is copied into the population as a SNAP brain,
+//    so evolution can keep growing, pruning and mirroring it
+//  - champion: a newcomer must beat the current champion on two separate sets of unseen levels before it takes over
+// Evolution part (SNAP2Core): SNAP plus ideas borrowed from gradient learning.
 //  1. momentum: each lineage remembers the last weight change that worked and keeps nudging that way
 //  2. racing: every brain plays one level; only the top share plays the rest (most brains fail fast anyway)
 //  3. lifetime learning: after each generation the top few brains get a short PPO training session on their own
@@ -6,7 +12,8 @@
 //     Children inherit the learned weights (Lamarckian).
 // Structure (growing, pruning, halves, mirroring), safe mutations, energy and ring neighbourhoods all come from SNAP.
 import { SNAP, build } from './snap.js';
-import { MLP, Adam } from './ppo.js';
+import { MLP, Adam, PPO } from './ppo.js';
+import { settingsFor } from './eshyperneat.js';
 
 const rnd = Math.random;
 const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(6.283185 * rnd());
@@ -23,7 +30,7 @@ function solve(A, b) { // Gaussian elimination for the critic's small linear sys
   return M.map((r, i) => (Math.abs(r[i]) < 1e-12 ? 0 : r[n] / r[i]));
 }
 
-export class SNAP2 extends SNAP {
+class SNAP2Core extends SNAP {
   fresh() { // like SNAP's reflex brain, plus (optional) startHidden neurons split across the two halves
     const g = super.fresh(), Hn = this.P.startHidden || 0;
     for (let h = 0; h < Hn; h++) {
@@ -38,7 +45,7 @@ export class SNAP2 extends SNAP {
 
   /** A child whose weight change mixes a random direction with the lineage's momentum, then is made safe. */
   child(p, explore) {
-    const P = this.P, c = SNAP2.copy2(p);
+    const P = this.P, c = SNAP2Core.copy2(p);
     c.sigma = Math.max(0.01, Math.min(1, p.sigma * Math.exp(0.3 * gauss())));
     const target = P.safeDiv * explore, ref = p.ref, base = c.links.map(l => l[2]);
     const rand = c.links.map(() => (rnd() < 0.5 ? gauss() : 0)), mom = c.links.map(l => c.mom.get(key(l)) || 0);
@@ -153,7 +160,7 @@ export class SNAP2 extends SNAP {
       }
     }
     // 4. write the learned weights back (always, or only if the brain now scores better)
-    const cand = SNAP2.copy2(g);
+    const cand = SNAP2Core.copy2(g);
     net.linkIdx.forEach((li, e) => { cand.links[li][2] = W[e]; });
     if (P.tuneKeep === 'better') {
       const cnet = build(cand, this.nIn, this.nOut);
@@ -216,7 +223,7 @@ export class SNAP2 extends SNAP {
     for (let i = 0; i < N; i++) {
       let best = i;
       for (let d = -R; d <= R; d++) { const j = (i + d + N) % N; if (this.pop[j].adj > this.pop[best].adj) best = j; }
-      if (best === i) { const keep = SNAP2.copy2(this.pop[i]); keep.parentFit = this.pop[i].fit; keep.stuck = this.pop[i].stuck; nxt[i] = keep; continue; }
+      if (best === i) { const keep = SNAP2Core.copy2(this.pop[i]); keep.parentFit = this.pop[i].fit; keep.stuck = this.pop[i].stuck; nxt[i] = keep; continue; }
       const p = this.pop[best], c = this.child(p, (0.5 + 1.5 * rank.get(p)) * (1 + 0.1 * p.stuck));
       c.parentFit = p.fit;
       nxt[i] = c;
@@ -231,9 +238,89 @@ export class SNAP2 extends SNAP {
       gen: this.gen, nextId: this.nextId, critic: C && a(C.p), optC: O && { m: a(O.m), v: a(O.v), t: O.t } };
   }
   static fromJSON(d, P, env) {
-    const t = new SNAP2(P, env);
+    const t = new this(P, env);
     t.pop = d.pop.map(g => ({ ...g, mom: new Map(g.mom || []), fit: 0, adj: 0 })); t.gen = d.gen; t.nextId = d.nextId;
     if (d.critic) { t.critic = new MLP([env.inputs.length, 32, 32, 1], 1); t.critic.p.set(d.critic); t.optC = new Adam(t.critic.p.length, P.tuneLr); t.optC.m.set(d.optC.m); t.optC.v.set(d.optC.v); t.optC.t = d.optC.t; }
+    return t;
+  }
+}
+
+export class SNAP2 extends SNAP2Core {
+  constructor(P, env) {
+    super({ ...P, tuneTop: 0 }, env);
+    this.learner = new PPO({ ...settingsFor('ppo'), ...(P.learner || {}) }, env);
+    this.f = P.share0 ?? 0.6; this.sE = null; this.sL = null; this.planted = 0;
+    this.hof = null; this.valSeeds = Array.from({ length: P.valLevels ?? 10 }, (_, k) => 500000 + k * 104729); // hall of fame, judged on its own levels
+  }
+  plant() { // the learner's network, written as a SNAP genome (two hidden layers split across the halves)
+    const A = this.learner.actor, [nI, h1, h2, nO] = A.sizes, g = { nodes: [], links: [], sigma: this.P.sigma0 * 0.3, stuck: 0, fit: 0, adj: 0, linearOut: true, mom: new Map() };
+    const layer = n => Array.from({ length: n }, (_, k) => { const id = this.nextId++; g.nodes.push({ id, side: k % 2 ? 1 : -1 }); return id; });
+    const L = [[...Array(nI).keys()], layer(h1), layer(h2), Array.from({ length: nO }, (_, o) => this.ni + o)];
+    let off = 0;
+    for (let l = 0; l < 3; l++) {
+      const sI = A.sizes[l], sO = A.sizes[l + 1];
+      for (let o = 0; o < sO; o++) {
+        for (let i = 0; i < sI; i++) g.links.push([L[l][i], L[l + 1][o], A.p[off + o * sI + i]]);
+        g.links.push([nI, L[l + 1][o], A.p[off + sO * sI + o]]); // bias
+      }
+      off += sO * (sI + 1);
+    }
+    return g;
+  }
+  async next(onProgress, playEpisode) {
+    const P = this.P, t0 = performance.now();
+    const res = await super.next(onProgress, playEpisode); // one SNAP generation (momentum, racing, ring)
+    const evoT = performance.now() - t0, slice = evoT * this.f / (1 - this.f), t1 = performance.now();
+    let it = 0;
+    do { await this.learner.next(null); it++; } while (performance.now() - t1 < slice);
+    const lrnT = performance.now() - t1;
+    // how good is each engine now, on this generation's levels
+    const base = Math.floor(res.gen / P.newLevelsEvery), seeds = Array.from({ length: P.episodes }, (_, k) => base * 1000 + k + 1);
+    const lnet = this.learner.brain();
+    const lfit = seeds.reduce((s, sd) => s + playEpisode(new this.env.Game(sd), lnet, this.env.maxSteps), 0) / seeds.length;
+    // fresh levels every generation; learner, best evolved brains and the champion all play the same ones (paired),
+    // so the time split and the champion are decided on fair, unseen levels — not on luck or on the training levels
+    const Net = lnet.constructor, val = net => this.valSeeds.reduce((s, sd) => s + playEpisode(new this.env.Game(sd), net, this.env.maxSteps), 0) / this.valSeeds.length;
+    this.vg = (this.vg || 0) + 1; this.valSeeds = this.valSeeds.map((_, k) => 500000 + this.vg * 7907 + k * 104729);
+    const vL = val(lnet), cands = [{ net: lnet.data(), fit: lfit, v: vL }];
+    for (const t of res.top.slice(0, 2)) cands.push({ net: t.net, fit: t.fit, v: val(new Net(t.net)) });
+    const vE = Math.max(...cands.slice(1).map(c => c.v));
+    // time split: favour the engine that leads on the unseen levels (smoothed), and the one improving faster
+    this.lead = 0.6 * (this.lead ?? 0) + 0.4 * Math.sign(vL - vE);
+    const pE = this.sE ?? vE, pL = this.sL ?? vL;
+    this.sE = 0.7 * pE + 0.3 * vE; this.sL = 0.7 * pL + 0.3 * vL;
+    const rE = (this.sE - pE) / evoT, rL = (this.sL - pL) / Math.max(1, lrnT);
+    let target = this.lead >= 0 ? 0.95 : 0.35;
+    if (rL > 1.5 * rE && rL > 0) target += 0.1; else if (rE > 1.5 * rL && rE > 0) target -= 0.1;
+    this.f = Math.max(0.15, Math.min(0.95, 0.5 * this.f + 0.5 * target));
+    // plant the learner into the population when it is competitive
+    if (lfit >= res.mean || vL >= vE) { const i = Math.floor(Math.random() * this.pop.length); this.pop[i] = this.plant(); this.planted++; }
+    // champion (hall of fame): a challenger must win on two separate sets of unseen levels before it takes over
+    if (this.hof) { const v = val(new Net(this.hof.net)); this.hof.sum += v; this.hof.n++; this.hof.val = v; }
+    const ch = this.chal;
+    if (ch) { const v = val(new Net(ch.net)); ch.sum += v; ch.n++; ch.val = v; }
+    const best = cands.reduce((a, c) => c.v > a.v ? c : a);
+    if (!this.hof) this.hof = { net: best.net, fit: best.fit, val: best.v, sum: 0, n: 0 }; // the score it was picked on is lucky by design, so it doesn't count
+    else {
+      const hAvg = this.hof.n ? this.hof.sum / this.hof.n : this.hof.val, m = 0.02 * Math.abs(hAvg) + 1e-6;
+      if (ch && ch.n >= 2) { if (ch.sum / ch.n > hAvg + m) this.hof = { ...ch, sum: 0, n: 0 }; this.chal = null; } // trial over: promote or drop
+      if (!this.chal && best.v > this.hof.val + m && best.net !== this.hof.net) this.chal = { net: best.net, fit: best.fit, val: best.v, sum: 0, n: 0 };
+    }
+    res.top = [{ net: this.hof.net, fit: this.hof.fit }, ...res.top.filter(t => t.net !== this.hof.net)].slice(0, 4);
+    res.best = Math.max(res.best, lfit);
+    res.snap.learner = { fit: lfit, share: this.f, iters: it, planted: this.planted, hof: this.hof.val };
+    return res;
+  }
+
+  toJSON() {
+    const h = this.hof, c = this.chal, pick = x => x && { net: x.net, fit: x.fit, val: x.val, sum: x.sum, n: x.n };
+    return { ...super.toJSON(), learner: this.learner.toJSON(), f: this.f, sE: this.sE, sL: this.sL, lead: this.lead, vg: this.vg, planted: this.planted, hof: pick(h), chal: pick(c) };
+  }
+  static fromJSON(d, P, env) {
+    const t = super.fromJSON(d, P, env);
+    if (d.learner) t.learner = PPO.fromJSON(d.learner, { ...settingsFor('ppo'), ...(P.learner || {}) }, env);
+    for (const k of ['f', 'sE', 'sL', 'lead', 'vg', 'planted', 'hof', 'chal']) if (d[k] !== undefined && d[k] !== null) t[k] = d[k];
+    t.f ??= P.share0 ?? 0.6; t.planted ??= 0;
     return t;
   }
 }
