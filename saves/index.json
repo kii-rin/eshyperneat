@@ -1,5 +1,71 @@
 [
  {
+  "file": "car-racing-snap-2026-11-28-18-31.json",
+  "name": "Car Racing · SNAP · GitHub",
+  "env": "car-racing",
+  "method": "snap",
+  "gen": 1495,
+  "best": 1049.27,
+  "avg": 776.301,
+  "date": 1795892145057,
+  "minutes": 24.7
+ },
+ {
+  "file": "car-racing-es-2026-11-28-18-31.json",
+  "name": "Car Racing · ES-HyperNEAT · GitHub",
+  "env": "car-racing",
+  "method": "es",
+  "gen": 1445,
+  "best": 115.7,
+  "avg": 20.7351,
+  "date": 1795892144980,
+  "minutes": 24.7
+ },
+ {
+  "file": "car-racing-snap2-2026-11-28-18-31.json",
+  "name": "Car Racing · SNAP2 · GitHub",
+  "env": "car-racing",
+  "method": "snap2",
+  "gen": 2134,
+  "best": 1082.1,
+  "avg": 758.452,
+  "date": 1795892144561,
+  "minutes": 24.7
+ },
+ {
+  "file": "car-racing-neat-2026-11-28-18-31.json",
+  "name": "Car Racing · NEAT · GitHub",
+  "env": "car-racing",
+  "method": "neat",
+  "gen": 1823,
+  "best": 1053.85,
+  "avg": 547.258,
+  "date": 1795892144556,
+  "minutes": 24.7
+ },
+ {
+  "file": "car-racing-cma-2026-11-28-18-31.json",
+  "name": "Car Racing · CMA-ES · GitHub",
+  "env": "car-racing",
+  "method": "cma",
+  "gen": 8499,
+  "best": 1055.14,
+  "avg": 789.733,
+  "date": 1795892144345,
+  "minutes": 24.7
+ },
+ {
+  "file": "car-racing-ppo-2026-11-28-18-31.json",
+  "name": "Car Racing · PPO · GitHub",
+  "env": "car-racing",
+  "method": "ppo",
+  "gen": 4339,
+  "best": 1277.72,
+  "avg": 524.734,
+  "date": 1795892144290,
+  "minutes": 24.6
+ },
+ {
   "file": "car-racing-snap-2026-11-27-23-30.json",
   "name": "Car Racing · SNAP · GitHub",
   "env": "car-racing",
