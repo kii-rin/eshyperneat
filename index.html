@@ -47,13 +47,17 @@ canvas{display:block;width:100%;border-radius:8px;background:#070c26}
 .tile span{font-size:11.5px;color:var(--ink-dim);letter-spacing:.04em;text-transform:uppercase}
 .progress{height:4px;background:var(--panel-2);border-radius:2px;overflow:hidden}
 .progress i{display:block;height:100%;width:0;background:var(--accent);transition:width .15s}
-.legend{display:flex;gap:14px;font-size:12px;color:var(--ink-dim)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--ink-dim)}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
 .who{display:flex;gap:14px;flex-wrap:wrap;font:12px var(--mono);color:var(--ink-dim);min-height:16px}
 .who span.dead{opacity:.35;text-decoration:line-through}
 .who i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:-1px}
 button.small{padding:5px 10px;font-size:13px}
-#log{margin:0;max-height:320px;overflow:auto;background:#070c26;border-radius:8px;padding:10px;font:11.5px/1.5 var(--mono);color:var(--ink-dim);white-space:pre}
+#log{margin:0;max-height:380px;overflow:auto;background:#070c26;border-radius:8px;padding:10px 12px;font:12.5px/1.6 var(--mono);color:var(--ink);white-space:pre}
+#log .head{color:var(--ink-dim);border-bottom:1px solid var(--line);margin-top:6px}
+#log .star{color:var(--warn)}
+#log .detail{color:var(--ink-dim);font-size:11.5px}
+#log .note{color:var(--ink-dim);white-space:pre-wrap}
 details.panel{display:block}
 details>summary{cursor:pointer;font:600 13px/1.4 var(--display);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-dim)}
 details[open]>summary{margin-bottom:10px}
@@ -65,9 +69,6 @@ details[open]>summary{margin-bottom:10px}
 .saves>div{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--panel-2);border-radius:8px;padding:7px 10px;flex-wrap:wrap}
 .saves b{font-weight:600;font-size:14px}
 .saves .avg{color:var(--warn);font:500 12.5px var(--mono)}
-.live{color:var(--ok,#5fe0a0);font:normal 11px var(--mono);margin-left:6px}
-.steps{margin:0 0 8px;padding-left:20px}
-#ghToken{flex:1;min-width:0;font:13px var(--mono);color:var(--ink);background:#070d27;border:1px solid var(--line);border-radius:8px;padding:7px 9px}
 .tag{font:normal 11px var(--mono);color:var(--accent);margin-left:6px}
 .msg{font-size:12.5px;color:var(--ink-dim);min-height:1.2em}
 .filebtn{background:var(--panel-2);border:1px solid var(--line);border-radius:8px;cursor:pointer;font-size:13px;padding:5px 10px}
@@ -93,7 +94,6 @@ footer code{font:12px var(--mono);color:var(--ink)}
     <button id="trainBtn" class="primary">Train</button>
     <button id="resetBtn" title="Start a fresh run">New</button>
     <button id="saveBtn" title="Save this run so you can resume it later">Save</button>
-    <button id="ghBtn" title="Train the selected game and method on GitHub's computers. Keeps running after you close the page; Pause saves first.">Train on GitHub</button>
     <select id="showSel" aria-label="Birds to show" title="Watch the best brain, or the top few of the last generation side by side">
       <option value="1">Best only</option><option value="2">Top 2</option><option value="3">Top 3</option><option value="4">Top 4</option>
     </select>
@@ -134,28 +134,7 @@ footer code{font:12px var(--mono);color:var(--ink)}
 
 <section class="panel">
   <div class="panel-head"><h2>Log</h2><button class="small" id="clearLog">Clear</button></div>
-  <pre id="log">Press Train. Each generation prints a report here, like neat-python.</pre>
-</section>
-
-<section class="panel" id="ghBox" hidden>
-  <div class="panel-head"><h2>On GitHub</h2><a class="filebtn small" id="ghLink" target="_blank" rel="noopener">Start / stop ↗</a></div>
-  <div id="ghTokenBox" hidden>
-    <p class="help">To start and pause GitHub training from this page, GitHub needs a token from you, once per device. Nothing to install:</p>
-    <ol class="help steps">
-      <li>Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">new fine-grained token ↗</a> (signed in to GitHub).</li>
-      <li>Give it a name, and pick an expiration.</li>
-      <li>Repository access: <b>Only select repositories</b> → <b id="ghRepoName">this repo</b>.</li>
-      <li>Permissions → Repository permissions → <b>Actions: Read and write</b>.</li>
-      <li>Generate token, copy it, paste it here.</li>
-    </ol>
-    <div class="bar"><input id="ghToken" type="password" placeholder="github_pat_…" autocomplete="off" aria-label="GitHub token"><button class="small primary" id="ghTokenSave">Save token</button></div>
-    <p class="help">It is kept only in this browser and can only run this repo's Actions. You can delete it on GitHub any time.</p>
-  </div>
-  <div class="note" id="ghTokenNote" hidden>Token saved on this device · <a href="#" id="ghTokenForget">forget it</a></div>
-  <div class="msg" id="ghStatus">Checking…</div>
-  <div class="saves" id="ghLive"></div>
-  <div class="note" style="margin-top:4px">Finished rounds (saves/)</div>
-  <div class="saves" id="ghList"></div>
+  <div id="log"></div>
 </section>
 
 <section class="panel">
@@ -201,7 +180,6 @@ function fit(cv, aspect) {
 /* ---------------- training (web worker) ---------------- */
 function stopAll() { for (const t of S.all || []) t.worker.terminate(); S.all = null; }
 function reset(save) {
-  S.watching = null;
   if (S.worker) S.worker.terminate();
   S.worker = null; stopAll();
   if (S.method === 'all') return resetAll(save && save.mode === 'all' ? save : null);
@@ -219,7 +197,7 @@ function reset(save) {
   for (const id of ['tBest', 'tMean', 'tScore', 'tSpecies']) $(id).textContent = '–';
   $('tGen').textContent = '0'; $('brainInfo').textContent = ''; $('gameInfo').textContent = 'press Train';
   $('trainBtn').textContent = 'Train'; $('prog').style.width = '0';
-  $('log').textContent = settingsFor(S.method).name + '. Press Train. Each generation prints a report here, like neat-python.'; logStarted = false;
+  logReset(settingsFor(S.method).name + '. Press Train. A line prints here every second (★ = new best), with a full report every 25 generations.');
   const ppo = S.method === 'ppo', cma = S.method === 'cma', snap = S.method === 'snap' || S.method === 'snap2';
   $('tExtraTile').hidden = true; $('tExtra2Tile').hidden = true; document.querySelector('.tiles').classList.remove('six'); // PPO: one learner, no generations or population
   [['tBest', 'Best ever'], ['tMean', 'Average now'], ['tScore', 'Best ' + (env.scoreName || 'score')], ['tSpecies', '']].forEach(([id, l]) => {
@@ -261,12 +239,12 @@ function resetAll(cache) {
   $('brainSel').innerHTML = ALL.map(m => `<option value="${m}">${mName(m)}</option>`).join('');
   $('brainInfo').textContent = ''; $('gameInfo').textContent = 'press Train';
   $('trainBtn').textContent = 'Train'; $('prog').style.width = '0';
-  $('log').textContent = 'All six methods train at the same time, each in its own thread, on the same game. Press Train.'; logStarted = false;
+  logReset('All six methods train at the same time, each in its own thread, on the same game. Press Train.');
   if (cache) {
     for (const t of S.all) if (t.hist.length) $(ALL_TILES[t.i]).innerHTML = `${t.best.toFixed(0)}<small> · avg ${t.mean.toFixed(0)}</small>`;
     $('tGen').textContent = fmtTime(Math.max(...S.all.map(t => t.secs)));
     if (S.all.some(t => t.next)) S.lineup = { all: true };
-    $('log').textContent = 'Resumed your last session where you left off. Press Train to continue all six.';
+    logReset('Resumed your last session where you left off. Press Train to continue all six.');
   }
   newRound(); drawChart(); listSaves();
 }
@@ -302,7 +280,13 @@ function onAll(t, m) {
   $('tGen').textContent = fmtTime(secs);
   $(ALL_TILES[t.i]).innerHTML = `${t.best.toFixed(0)}<small> · avg ${t.mean.toFixed(0)}</small>`;
   const unit = t.method === 'ppo' ? 'update' : 'gen';
-  appendLog([`[${mName(t.method).padEnd(12)}] ${unit} ${String(m.gen).padStart(4)}  best ${m.best.toFixed(1).padStart(6)}  avg ${m.mean.toFixed(1).padStart(6)}  ${env().scoreName || 'score'} ${m.score}  (${m.time.toFixed(2)}s)`]);
+  const better = m.best > (t.logBest ?? -Infinity);
+  if (better) t.logBest = m.best;
+  if (better || performance.now() - (t.logAt || 0) > 3000) { // each method: a line every 3 s, or when it beats its best
+    t.logAt = performance.now();
+    addLog([`${better ? '★' : ' '} ${mName(t.method).padEnd(12)}  ${unit.padEnd(6)} ${pad(m.gen, 5)}  best ${pad(m.best.toFixed(1), 7)}  avg ${pad(m.mean.toFixed(1), 7)}  ${env().scoreName || 'score'} ${m.score}`], better ? 'star' : '');
+    renderLog();
+  }
   drawChart();
 }
 const env = () => envs[S.envId];
@@ -323,7 +307,6 @@ function onWorker(e) {
   if (!S.perfectSaved && isPerfect(m.mean)) { S.perfectSaved = true; S.worker.postMessage({ cmd: 'save', auto: 'perfect' }); } // once per run
 }
 $('trainBtn').onclick = () => {
-  if (S.watching) { $('log').textContent = 'This is a live view of training on GitHub. Press New to train on this device instead.'; return; }
   S.running = !S.running;
   for (const w of S.all ? S.all.map(t => t.worker) : [S.worker]) w.postMessage({ cmd: S.running ? 'start' : 'pause' });
   if (!S.running) cacheNow();
@@ -372,7 +355,7 @@ function restore(sv) {
   Object.assign(S, { gen: sv.gen, hist: sv.hist, bestFit: sv.bestFit ?? -Infinity, bestScore: sv.bestScore, pending: sv.lineup });
   $('tGen').textContent = S.gen; $('tBest').textContent = S.hist.length ? S.bestFit.toFixed(1) : '–';
   $('tMean').textContent = S.hist.length ? S.hist.at(-1)[1].toFixed(1) : '–';
-  $('tScore').textContent = S.bestScore; $('log').textContent = `Loaded "${sv.name}" at generation ${sv.gen}. Press Train to continue.`;
+  $('tScore').textContent = S.bestScore; logReset(`Loaded "${sv.name}" at generation ${sv.gen}. Press Train to continue.`);
   drawChart();
 }
 function load(sv) {
@@ -415,147 +398,6 @@ $('openFile').onchange = async e => {
   } catch (err) { setSaveMsg('That file is not a save from this page.'); }
 };
 
-/* ---------------- runs trained on GitHub (saves/ in the repo, listed in saves/index.json) ---------------- */
-const GH = (() => { // which repository this page belongs to (or ?repo=owner/name)
-  const q = new URLSearchParams(location.search).get('repo');
-  if (q && /^[\w.-]+\/[\w.-]+$/.test(q)) return q;
-  const m = location.hostname.match(/^([^.]+)\.github\.io$/), repo = location.pathname.split('/').filter(Boolean)[0];
-  return m && repo ? `${m[1]}/${repo}` : null;
-})();
-const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 90 ? m + ' min ago' : (m / 60).toFixed(1) + ' h ago'; };
-const dur = mins => (mins < 90 ? Math.round(mins) + ' min' : (mins / 60).toFixed(1) + ' h');
-let ghLive = {};
-async function listGitHub() {
-  $('ghBox').hidden = false;
-  if (GH) $('ghLink').href = `https://github.com/${GH}/actions/workflows/train.yml`; else $('ghLink').hidden = true;
-  // is it training right now? (public API, no sign-in)
-  if (GH) {
-    try {
-      const r = await fetch(`https://api.github.com/repos/${GH}/actions/workflows/train.yml/runs?per_page=1`), run = r.ok && (await r.json()).workflow_runs[0];
-      if (!run) $('ghStatus').textContent = 'Not training. Tap Start / stop, then Run workflow.';
-      else if (run.status !== 'completed') $('ghStatus').innerHTML = `<b class="live">● training</b> for ${dur((Date.now() - Date.parse(run.run_started_at)) / 60000)} · <a href="${run.html_url}" target="_blank" rel="noopener">open run ↗</a> (Cancel there to stop; it saves first)`;
-      else $('ghStatus').innerHTML = `Not training · last round ${run.conclusion} ${ago(Date.parse(run.updated_at))} · <a href="${run.html_url}" target="_blank" rel="noopener">open ↗</a>`;
-    } catch (e) { $('ghStatus').textContent = 'Could not reach GitHub.'; }
-    // live progress, pushed by the training jobs to the 'live' branch
-    const got = await Promise.all(ALL.map(m => fetch(`https://raw.githubusercontent.com/${GH}/live/${m}.json`, { cache: 'no-store' })
-      .then(r => (r.ok ? r.json() : null)).catch(() => null)));
-    ghLive = {};
-    $('ghLive').innerHTML = '';
-    for (const e of got.filter(e => e && envs[e.game]).sort((a, b) => b.updated - a.updated)) {
-      ghLive[e.method] = e;
-      const fresh = e.running && Date.now() - e.updated < 15 * 60000, unit = e.method === 'ppo' ? 'update' : 'gen', row = document.createElement('div');
-      row.innerHTML = `<span><b>${e.name}</b>${fresh ? '<i class="live">● live</i>' : ''}<br><span class="note"><b class="avg">avg ${e.avg != null ? e.avg.toFixed(0) : '–'}</b> · best ${(e.best ?? 0).toFixed(0)} · ${unit} ${e.gen} · trained ${dur(e.minutes)} · updated ${ago(e.updated)}</span></span>
-        <span class="bar"><button class="small" data-a="watch">${S.watching === e.method ? 'Watching' : 'Watch'}</button></span>`;
-      row.querySelector('[data-a=watch]').onclick = () => watchLive(e);
-      $('ghLive').appendChild(row);
-    }
-    if (S.watching && ghLive[S.watching]) showLive(ghLive[S.watching]); // keep the watched run current
-  } else $('ghStatus').textContent = 'Live view works on the published page (github.io).';
-  // finished rounds, committed to saves/
-  let list = [];
-  try { const r = await fetch('./saves/index.json', { cache: 'no-store' }); if (r.ok) list = await r.json(); } catch (e) { /* none yet */ }
-  if (!list.length) { $('ghList').innerHTML = '<div class="note">None yet.</div>'; return; }
-  $('ghList').innerHTML = '';
-  for (const e of list.filter(x => envs[x.env])) {
-    const row = document.createElement('div'), unit = e.method === 'ppo' ? 'update' : 'gen';
-    row.innerHTML = `<span><b>${e.name}</b><br><span class="note"><b class="avg">avg ${e.avg != null ? e.avg.toFixed(0) : '–'}</b> · best ${(e.best ?? 0).toFixed(0)} · ${unit} ${e.gen} · ${dur(e.minutes || 0)} · ${new Date(e.date).toLocaleString()}</span></span>
-      <span class="bar"><button class="small" data-a="load">Load</button><button class="small" data-a="keep" title="Copy into your saves on this device">Keep</button></span>`;
-    const get = async () => { const r = await fetch('./saves/' + encodeURIComponent(e.file), { cache: 'no-store' }); if (!r.ok) throw new Error(); return r.json(); };
-    row.querySelector('[data-a=load]').onclick = async () => { try { load(await get()); } catch (err) { setSaveMsg('Could not load that run.'); } };
-    row.querySelector('[data-a=keep]').onclick = async () => {
-      try { const sv = await get(); sv.id = 'save' + Date.now(); addSave(sv, `Kept "${sv.name}" in your saves.`); } catch (err) { setSaveMsg('Could not copy that run.'); }
-    };
-    $('ghList').appendChild(row);
-  }
-}
-function watchLive(e, key = e.method, where = 'GitHub', every = 'every 2 minutes') { // watch remote training; nothing trains here
-  S.envId = e.game; $('envSel').value = e.game; S.method = e.method;
-  reset(); S.watching = key; S.watchWhere = where; showLive(e);
-  $('log').textContent = `Watching ${e.name} training on ${where}. It refreshes ${every}. Press New to train on this device instead.`;
-  $('gameInfo').textContent = 'live from ' + where;
-  listGitHub();
-}
-function showLive(e) {
-  if (!e.lineup) return;
-  Object.assign(S, { gen: e.gen, hist: e.hist, bestFit: e.best, bestScore: e.bestScore || 0, pending: e.lineup });
-  $('tGen').textContent = e.gen; $('tBest').textContent = (e.best ?? 0).toFixed(1); $('tMean').textContent = e.avg != null ? e.avg.toFixed(1) : '–';
-  $('tScore').textContent = e.bestScore || 0;
-  if (!S.lineup) newRound();
-  drawChart();
-}
-setInterval(() => { if (!document.hidden) listGitHub(); }, 120000);
-
-/* ---------------- GitHub mode: the Train button starts / pauses training on GitHub ---------------- */
-const TOKEN_KEY = 'eshyperneat-gh-token', ACTIVE = ['queued', 'in_progress', 'waiting', 'requested', 'pending'];
-const setLocal = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { /* storage blocked */ } };
-let ghToken = (() => { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } })();
-const ghState = { running: false, runs: [], busy: '' };
-async function gh(p, o = {}) { // the GitHub API with the user's token
-  const r = await fetch(`https://api.github.com/repos/${GH}/${p}`, { method: o.method || 'GET', body: o.body,
-    headers: { Authorization: `Bearer ${ghToken}`, Accept: o.raw ? 'application/vnd.github.raw' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' } });
-  if (r.status === 401 || r.status === 403) throw new Error('token');
-  if (!r.ok) throw new Error('http ' + r.status);
-  return r.status === 202 || r.status === 204 ? null : o.raw ? r.text() : r.json();
-}
-function updateTrainBtn() { // the Train on GitHub button
-  $('ghBtn').textContent = ghState.busy === 'starting' ? 'Starting…' : ghState.busy === 'stopping' ? 'Saving…' : ghState.running ? 'Pause GitHub' : 'Train on GitHub';
-}
-let wantToken = false;
-function showToken() {
-  const need = wantToken && !ghToken;
-  $('ghTokenBox').hidden = !need; $('ghTokenNote').hidden = !ghToken;
-  if (GH) $('ghRepoName').textContent = GH.split('/')[1];
-  if (need) { $('ghBox').hidden = false; $('ghBox').scrollIntoView({ behavior: 'smooth' }); }
-}
-async function ghRefresh() { // is GitHub training right now? (keeps the button up to date)
-  if (!GH || !ghToken) return updateTrainBtn();
-  try {
-    const runs = (await gh('actions/workflows/train.yml/runs?per_page=6')).workflow_runs || [];
-    ghState.runs = runs.filter(r => ACTIVE.includes(r.status)); ghState.running = ghState.runs.length > 0;
-    if ((ghState.busy === 'starting' && ghState.running) || (ghState.busy === 'stopping' && !ghState.running)) ghState.busy = '';
-  } catch (e) {
-    if (e.message === 'token') { setSaveMsg('GitHub did not accept the token. Paste a new one (Actions: Read and write, this repo).'); ghToken = ''; setLocal(TOKEN_KEY, null); wantToken = true; showToken(); }
-  }
-  updateTrainBtn();
-}
-async function ghToggle() {
-  if (!GH) { setSaveMsg('Train on GitHub works on the published page (github.io).'); return; }
-  if (!ghToken) { wantToken = true; return showToken(); }
-  if (ghState.busy) return;
-  try {
-    if (ghState.running) { // pause: cancel the round; GitHub saves before stopping
-      ghState.busy = 'stopping'; updateTrainBtn();
-      for (const r of ghState.runs) await gh(`actions/runs/${r.id}/cancel`, { method: 'POST' });
-    } else { // start, continuing the latest GitHub save of this game and method when there is one
-      ghState.busy = 'starting'; updateTrainBtn();
-      const method = $('methodSel').value, want = method === 'all' ? ALL : [method];
-      let resume = '';
-      try {
-        const idx = JSON.parse(await gh('contents/saves/index.json', { raw: true }));
-        const files = want.map(m => idx.find(e => e.env === S.envId && e.method === m)).filter(Boolean).map(e => e.file);
-        if (files.length === want.length) resume = files.join(',');
-      } catch (e) { /* no saves yet */ }
-      const inputs = { game: S.envId, method, minutes: '330', keep_running: 'true' };
-      if (resume) inputs.resume = resume;
-      await gh('actions/workflows/train.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs }) });
-      setSaveMsg(resume ? 'Continuing on GitHub from the latest save. Its progress shows under On GitHub within a few minutes.' : 'Started on GitHub. Its progress shows under On GitHub within a few minutes.');
-    }
-  } catch (e) {
-    ghState.busy = '';
-    setSaveMsg(e.message === 'token' ? 'GitHub did not accept the token (it needs Actions: Read and write on this repo).' : 'GitHub did not answer: ' + e.message);
-  }
-  updateTrainBtn();
-  setTimeout(() => { ghRefresh(); listGitHub(); }, 5000); setTimeout(() => { ghRefresh(); listGitHub(); }, 20000);
-}
-$('ghBtn').onclick = ghToggle;
-$('ghTokenSave').onclick = () => {
-  const t = $('ghToken').value.trim();
-  if (!t) return;
-  ghToken = t; setLocal(TOKEN_KEY, t); $('ghToken').value = ''; showToken(); ghRefresh().then(() => { if (!ghState.running) ghToggle(); });
-};
-$('ghTokenForget').onclick = e => { e.preventDefault(); ghToken = ''; setLocal(TOKEN_KEY, null); showToken(); updateTrainBtn(); };
-setInterval(() => { if (ghToken && !document.hidden) ghRefresh(); }, 30000);
-
 /* ---------------- resume cache: the current session, kept automatically ---------------- */
 const CACHE_KEY = 'eshyperneat-cache';
 function writeCache(c) {
@@ -563,7 +405,6 @@ function writeCache(c) {
   catch (e) { /* storage full: the cache is a convenience, skip it */ }
 }
 function cacheNow() { // ask the worker(s) for their state; it arrives in onWorker / onAll
-  if (S.watching) return;
   if (S.all) { if (S.all.some(t => t.gen) && !S.allSaving) saveAll('cache'); }
   else if (S.worker && S.gen) S.worker.postMessage({ cmd: 'save', auto: 'cache' });
 }
@@ -576,7 +417,7 @@ function resumeCache() { // on page load: pick up the last session, paused
   if (!c || !envs[c.env]) return false;
   S.envId = c.env; $('envSel').value = c.env; S.custom = c.custom || {};
   if (c.mode === 'all') { S.method = 'all'; reset(c); }
-  else { S.method = c.P.method; reset(c); $('log').textContent = `Resumed your last session at ${c.P.method === 'ppo' ? 'update' : 'generation'} ${c.gen}. Press Train to continue.`; }
+  else { S.method = c.P.method; reset(c); logReset(`Resumed your last session at ${c.P.method === 'ppo' ? 'update' : 'generation'} ${c.gen}. Press Train to continue.`); }
   setSaveMsg('Resumed your last session. Saves below are separate snapshots.');
   return true;
 }
@@ -611,9 +452,20 @@ $('applyBtn').onclick = () => {
 };
 $('defaultsBtn').onclick = () => { delete S.custom[S.method]; reset(); };
 
-/* ---------------- neat-python style log ---------------- */
-let logStarted = false;
+/* ---------------- log: one calm line per second, a detailed report every 25 generations ---------------- */
 const pad = (v, n) => String(v).padStart(n);
+const LOG = { lines: [], at: 0, best: -Infinity, star: false, rows: 0, detailGen: -Infinity, detailAt: 0 };
+const esc = t => t.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+function logReset(text) {
+  Object.assign(LOG, { lines: text ? [{ t: text, c: 'note' }] : [], at: 0, best: -Infinity, star: false, rows: 0, detailGen: -Infinity, detailAt: 0 });
+  renderLog(true);
+}
+function addLog(lines, c = '') { for (const t of lines) LOG.lines.push({ t, c }); if (LOG.lines.length > 600) LOG.lines.splice(0, LOG.lines.length - 500); }
+function renderLog(force) {
+  const el = $('log'), atEnd = force || el.scrollTop + el.clientHeight >= el.scrollHeight - 40; // stays put if you scrolled up to read
+  el.innerHTML = LOG.lines.map(l => `<div class="${l.c}">${esc(l.t) || ' '}</div>`).join('');
+  if (atEnd) el.scrollTop = el.scrollHeight;
+}
 function sb3(m) { // the table Stable-Baselines3 prints for PPO
   const q = m.ppo, fmt = v => (Number.isInteger(v) ? String(v) : Math.abs(v) >= 1000 || (Math.abs(v) < 1e-3 && v) ? v.toExponential(2) : v.toPrecision(3));
   const rows = [['rollout/', ''], ['   ep_len_mean', q.ep_len_mean], ['   ep_rew_mean', q.ep_rew_mean], ['   best_' + (envs[S.envId].scoreName || 'score'), m.score],
@@ -621,26 +473,11 @@ function sb3(m) { // the table Stable-Baselines3 prints for PPO
     ['train/', ''], ['   approx_kl', q.approx_kl], ['   clip_fraction', q.clip_fraction], ['   entropy_loss', q.entropy_loss], ['   explained_variance', q.explained_variance],
     ['   learning_rate', q.learning_rate], ['   policy_gradient_loss', q.policy_gradient_loss], ['   std', q.std], ['   value_loss', q.value_loss]];
   const line = '-'.repeat(41);
-  return ['\n' + line, ...rows.map(([k, v]) => `| ${k.padEnd(24)}| ${(v === '' ? '' : fmt(v)).padEnd(12)}|`), line];
+  return [line, ...rows.map(([k, v]) => `| ${k.padEnd(24)}| ${(v === '' ? '' : fmt(v)).padEnd(12)}|`), line];
 }
-function log(m) {
-  S.times.push(m.time);
-  if (m.ppo) return appendLog(sb3(m));
-  if (m.snap) { // SNAP: one line per generation
-    const q = m.snap, learn = q.tuneTop !== undefined ? `  learned ${q.tuned}/${q.tuneTop}` : '', row = `${pad(m.gen, 5)} ${pad(m.best.toFixed(1), 7)} ${pad(m.mean.toFixed(1), 7)} ${pad(m.sd.toFixed(1), 6)}   ${pad(q.bestHidden, 3)}h ${pad(q.bestLinks, 3)}l   ${pad(q.hidden.toFixed(1), 5)}h ${pad(q.links.toFixed(1), 5)}l ${pad(q.cross.toFixed(1), 5)}  ${pad(q.sigma.toFixed(3), 6)} ${pad((100 * q.shrunk).toFixed(0) + '%', 6)} ${pad(m.time.toFixed(2), 6)}s${learn}`;
-    return appendLog(m.gen % 20 === 0 ? [(m.gen ? '' : `${settingsFor(S.method).name}: ${m.pop} brains on a ring, each competing with ${S.P.radius} neighbours per side.\n`) +
-      '  gen    best     avg    std   best brain    avg brain   cross   sigma  shrunk   time', row] : [row]);
-  }
-  if (m.cma) { // like pycma's progress lines
-    const q = m.cma, e = v => v.toExponential(1), el = S.times.reduce((t, x) => t + x, 0);
-    const row = `${pad(m.gen + 1, 6)} ${pad(q.fevals, 7)} ${pad(m.best.toFixed(3), 10)} ${pad(m.mean.toFixed(3), 10)} ${pad(e(q.axisRatio), 8)} ${pad(e(q.sigma), 8)} ${pad(e(q.minStd), 8)} ${pad(e(q.maxStd), 8)} ${pad(Math.floor(el / 60) + ':' + (el % 60).toFixed(1).padStart(4, '0'), 7)}`;
-    return appendLog(m.gen % 20 === 0 ? [(m.gen ? '' : `(${Math.floor(m.pop / 2)}_w,${m.pop})-aCMA-ES in dimension ${q.n} (a ${env().inputs.length}-${S.P.hidden}-${S.P.hidden}-${env().outputs.length} net)\n`) +
-      'Iterat  #Fevals   best fit    avg fit  axis ratio  sigma  min std  max std  t[m:s]', row] : [row]);
-  }
-  const recent = S.times.slice(-10), avg = recent.reduce((t, x) => t + x, 0) / recent.length;
-  const b = m.top[0], champ = m.species.find(s => s.champ) || {};
-  const L = [`\n ****** Running generation ${m.gen} ****** \n`,
-    ...(m.gen % S.P.newLevelsEvery === 0 ? [`New levels this generation (they change every ${S.P.newLevelsEvery}), so scores may dip.\n`] : []),
+function neatReport(m) { // the block neat-python prints each generation
+  const recent = S.times.slice(-10), avg = recent.reduce((t, x) => t + x, 0) / recent.length, b = m.top[0], champ = m.species.find(s => s.champ) || {};
+  return [` ****** Running generation ${m.gen} ****** `, '',
     `Population's average fitness: ${m.mean.toFixed(5)} stdev: ${m.sd.toFixed(5)}`,
     `Best fitness: ${m.best.toFixed(5)} - size: (${b.net.nHid}, ${b.net.edges.length}) - species ${champ.id}`,
     `Average adjusted fitness: ${(m.species.reduce((t, s) => t + s.adj, 0) / m.species.length).toFixed(3)}`,
@@ -651,16 +488,30 @@ function log(m) {
     ...m.species.map(s => `  ${pad(s.id, 4)}  ${pad(s.age, 3)}  ${pad(s.size, 4)}  ${pad(s.fit.toFixed(3), 9)}  ${pad(s.adj.toFixed(3), 7)}  ${pad(s.stag, 4)}`),
     `Total extinctions: ${m.extinct}`,
     `Generation time: ${m.time.toFixed(3)} sec (${avg.toFixed(3)} average)`];
-  appendLog(L);
 }
-function appendLog(L) {
-  const el = $('log'), atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
-  let txt = (logStarted ? el.textContent : '') + L.join('\n') + '\n';
-  if (txt.length > 60000) txt = txt.slice(txt.indexOf('\n\n', txt.length - 50000)); // keep the last ~50 KB
-  el.textContent = txt; logStarted = true;
-  if (atEnd) el.scrollTop = el.scrollHeight;
+function extraCols(m) { // what else is worth a glance, per method
+  if (m.ppo) return [['ep len', m.ppo.ep_len_mean.toFixed(0), 7], ['kl', m.ppo.approx_kl.toFixed(3), 6], ['std', m.ppo.std.toFixed(2), 5]];
+  if (m.cma) return [['sigma', m.cma.sigma.toFixed(3), 6], ['axis', m.cma.axisRatio.toFixed(1), 6]];
+  if (m.snap) return [['brain', `${m.snap.bestHidden}h/${m.snap.bestLinks}l`, 8], ...(m.snap.tuneTop !== undefined ? [['learned', `${m.snap.tuned}/${m.snap.tuneTop}`, 7]] : [])];
+  return [['species', String(m.species.length), 7]];
 }
-$('clearLog').onclick = () => { $('log').textContent = ''; logStarted = true; };
+function log(m) {
+  S.times.push(m.time);
+  if (m.best > LOG.best) { LOG.best = m.best; LOG.star = true; }
+  const now = performance.now(), unit = m.ppo ? 'update' : 'gen';
+  if (m.gen - LOG.detailGen >= 25 && now - LOG.detailAt > 20000 && (m.ppo || (m.species && m.species.length))) { // the full report now and then
+    LOG.detailGen = m.gen; LOG.detailAt = now; LOG.rows = 0;
+    addLog(['', ...(m.ppo ? sb3(m) : neatReport(m)), ''], 'detail');
+  }
+  if (now - LOG.at < 1000 && m.gen > 0) return; // at most one line per second
+  LOG.at = now;
+  const ex = extraCols(m), sec = S.times.slice(-10).reduce((t, x) => t + x, 0) / Math.min(10, S.times.length);
+  if (LOG.rows % 20 === 0) addLog([`  ${pad(unit, 6)}     best      avg  ${pad(envs[S.envId].scoreName || 'score', 7)}  ${ex.map(([k, , w]) => pad(k, w)).join('  ')}   s/${unit}`], 'head');
+  addLog([`${LOG.star ? '★' : ' '} ${pad(m.gen, 6)}  ${pad(m.best.toFixed(1), 7)}  ${pad(m.mean.toFixed(1), 7)}  ${pad(m.score, 7)}  ${ex.map(([, v, w]) => pad(v, w)).join('  ')}   ${sec.toFixed(2)}`], LOG.star ? 'star' : '');
+  LOG.rows++; LOG.star = false;
+  renderLog();
+}
+$('clearLog').onclick = () => logReset('');
 
 /* ---------------- winners replay: every bird plays the same level ---------------- */
 function newRound() {
@@ -687,7 +538,6 @@ $('brainSel').onchange = pickBrain;
 function roundInfo() { // which generation is on screen, and whether a newer one is waiting
   if (!S.lineup) return;
   if (S.all) { $('gameInfo').textContent = "each method's current best"; return; }
-  if (S.watching) { $('gameInfo').textContent = `live from ${S.watchWhere} · ${S.method === 'ppo' ? 'update' : 'gen'} ${S.lineup.gen}`; return; }
   const unit = S.method === 'ppo' ? 'update ' : 'gen ', wait = S.pending && S.pending.gen !== S.lineup.gen ? ' · ' + unit + S.pending.gen + ' up next' : '';
   $('gameInfo').textContent = unit + S.lineup.gen + (S.method === 'ppo' ? '' : ' top ' + S.show) + wait;
 }
@@ -754,7 +604,7 @@ function brainPts(net, w, h, mx, my) {
 }
 function layoutBrain(w, h, d) {
   const longest = Math.max(4, ...[...brain.inL, ...brain.outL].map(l => (l || '').length)); // room for the labels
-  const net = brain.net, ni = net.nIn + 1, pts = brainPts(net, w, h, Math.min(w * 0.22, 18 + longest * 6.8), 16), L = brain.layer;
+  const net = brain.net, ni = net.nIn + 1, pts = brainPts(net, w, h, Math.min(w * 0.24, 20 + longest * 7.8), 16), L = brain.layer;
   L.width = Math.round(w * d); L.height = Math.round(h * d);
   const c = L.getContext('2d'); c.setTransform(d, 0, 0, d, 0, 0); c.lineCap = 'round';
   if (net.halves) { // SNAP: the two halves, with a faint midline between them
@@ -768,7 +618,7 @@ function layoutBrain(w, h, d) {
     c.strokeStyle = wt > 0 ? `rgba(111,195,255,${0.05 + 0.25 * s})` : `rgba(255,122,162,${0.05 + 0.25 * s})`; c.lineWidth = 0.5 + s * 0.6;
     c.beginPath(); c.moveTo(pts[a * 2], pts[a * 2 + 1]); c.lineTo(pts[b * 2], pts[b * 2 + 1]); c.stroke();
   }
-  c.font = '11px "IBM Plex Mono",monospace'; c.fillStyle = '#8ea3d6'; c.textBaseline = 'middle';
+  c.font = '12.5px "IBM Plex Mono",monospace'; c.fillStyle = '#a9bce6'; c.textBaseline = 'middle';
   c.textAlign = 'right'; for (let i = 0; i < ni; i++) c.fillText(brain.inL[i] || '', pts[i * 2] - 9, pts[i * 2 + 1]);
   c.textAlign = 'left'; for (let o = 0; o < net.nOut; o++) { const i = net.n - net.nOut + o; c.fillText(brain.outL[o] || '', pts[i * 2] + 9, pts[i * 2 + 1]); }
   brain.pts = pts;
@@ -788,7 +638,7 @@ function drawBrain() {
     ctx.beginPath(); ctx.moveTo(pts[a * 2], pts[a * 2 + 1]); ctx.lineTo(pts[b * 2], pts[b * 2 + 1]); ctx.stroke();
   }
   for (let i = 0; i < net.n; i++) {
-    const io = i < ni || i >= net.n - net.nOut, r = io ? 4 : 2.6, vi = v[i] || 0, a = Math.min(1, Math.abs(vi)), x = pts[i * 2], y = pts[i * 2 + 1], neg = vi < 0;
+    const io = i < ni || i >= net.n - net.nOut, r = io ? 4.8 : 3, vi = v[i] || 0, a = Math.min(1, Math.abs(vi)), x = pts[i * 2], y = pts[i * 2 + 1], neg = vi < 0;
     ctx.fillStyle = neg ? `rgba(255,122,162,${0.05 + 0.3 * a})` : `rgba(111,195,255,${0.05 + 0.3 * a})`;
     ctx.beginPath(); ctx.arc(x, y, r * 2.7, 0, 6.2832); ctx.fill();
     ctx.fillStyle = neg ? `rgba(255,205,220,${0.4 + 0.6 * a})` : `rgba(225,243,255,${0.4 + 0.6 * a})`;
@@ -798,45 +648,82 @@ function drawBrain() {
 }
 
 /* ---------------- fitness chart ---------------- */
-function drawAllChart(ctx, w, h, pl, pr, pt, pb) { // best-so-far of every method against training seconds
+/* ---------------- charts: tall, round-number grid, labelled axes, latest values at the right end ---------------- */
+const niceStep = (span, n) => { const raw = span / n, p = 10 ** Math.floor(Math.log10(raw || 1)), f = raw / p; return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p; };
+function axes(ctx, box, lo, hi, xMax, xName) { // gridlines, numbers and axis names
+  const { l, r, t, b } = box, step = niceStep(hi - lo, 4), xs = niceStep(xMax, 5);
+  ctx.font = '12px "IBM Plex Mono",monospace'; ctx.lineWidth = 1;
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) {
+    const y = b - (v - lo) / (hi - lo) * (b - t);
+    ctx.strokeStyle = Math.abs(v) < 1e-9 ? '#2d3d7a' : '#1a2556'; ctx.beginPath(); ctx.moveTo(l, y); ctx.lineTo(r, y); ctx.stroke();
+    ctx.fillStyle = '#8ea3d6'; ctx.fillText(Math.abs(v) >= 1000 ? (v / 1000).toFixed(v % 1000 ? 1 : 0) + 'k' : String(+v.toFixed(2)), l - 8, y);
+  }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  for (let v = 0; v <= xMax + 1e-9; v += xs) {
+    const x = l + v / (xMax || 1) * (r - l);
+    ctx.strokeStyle = '#141d4a'; ctx.beginPath(); ctx.moveTo(x, t); ctx.lineTo(x, b); ctx.stroke();
+    ctx.fillStyle = '#8ea3d6'; ctx.fillText(String(+v.toFixed(1)), x, b + 6);
+  }
+  ctx.fillStyle = '#6f84b8'; ctx.font = '11px "IBM Plex Sans",sans-serif'; ctx.fillText(xName, (l + r) / 2, b + 22);
+}
+function endLabels(ctx, items, box) { // latest values beside the line ends, nudged apart so they never overlap
+  items.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < items.length; i++) items[i].y = Math.max(items[i].y, items[i - 1].y + 17);
+  ctx.font = '600 12px "IBM Plex Mono",monospace'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  for (const it of items) {
+    const y = Math.min(box.b, Math.max(box.t, it.y)), tw = ctx.measureText(it.text).width;
+    ctx.fillStyle = '#070c26'; ctx.fillRect(box.r + 6, y - 8, tw + 8, 16);
+    ctx.fillStyle = it.col; ctx.fillText(it.text, box.r + 10, y);
+  }
+}
+const short = v => (Math.abs(v) >= 10000 ? (v / 1000).toFixed(1) + 'k' : v.toFixed(Math.abs(v) < 10 ? 1 : 0));
+function drawAllChart(ctx, w, h) { // best so far (solid) and population average (dashed) of every method, against training time
   const T = S.all.filter(t => t.hist.length);
-  if (!T.length) { ctx.textAlign = 'center'; ctx.fillText('Curves appear once the methods report.', w / 2, h / 2); ctx.textAlign = 'left'; return; }
-  const tMax = Math.max(1, ...T.map(t => t.hist.at(-1)[0])), hi = Math.max(1, ...T.map(t => t.best)), lo = Math.min(0, ...T.map(t => t.hist[0][1]));
-  const X = v => pl + v / tMax * (w - pl - pr), Y = v => pt + (1 - (v - lo) / (hi - lo)) * (h - pt - pb);
-  ctx.strokeStyle = '#1d2a5e'; ctx.lineWidth = 1; ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
-  for (let k = 0; k <= 3; k++) { const v = lo + (hi - lo) * k / 3, y = Y(v); ctx.beginPath(); ctx.moveTo(pl, y); ctx.lineTo(w - pr, y); ctx.stroke(); ctx.fillText(v.toFixed(0), pl - 6, y); }
-  ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic'; ctx.fillText(tMax.toFixed(0) + ' s', w - pr, h - 5); ctx.textAlign = 'left';
+  if (!T.length) { ctx.textAlign = 'center'; ctx.fillStyle = '#8ea3d6'; ctx.font = '13px "IBM Plex Sans",sans-serif'; ctx.fillText('The curves appear once the methods report.', w / 2, h / 2); return; }
+  const box = { l: 46, r: w - 96, t: 14, b: h - 40 };
+  const tMax = Math.max(1, ...T.map(t => t.hist.at(-1)[0])), hi0 = Math.max(1, ...T.map(t => t.best)), lo0 = Math.min(0, ...T.map(t => Math.min(...t.hist.map(r => Math.min(r[1], r[2])))));
+  const step = niceStep(hi0 - lo0, 4), lo = Math.floor(lo0 / step) * step, hi = Math.ceil(hi0 / step) * step || 1;
+  axes(ctx, box, lo, hi, tMax, 'training time (seconds)');
+  const X = v => box.l + v / tMax * (box.r - box.l), Y = v => box.b - (v - lo) / (hi - lo) * (box.b - box.t), labels = [];
   for (const t of T) {
-    ctx.strokeStyle = COLORS[t.i];
-    for (const [k, dash, lw] of [[2, [4, 4], 1.2], [1, [], 1.8]]) { // dashed: population average, solid: best so far
-      ctx.setLineDash(dash); ctx.lineWidth = lw; ctx.globalAlpha = k === 2 ? 0.75 : 1; ctx.beginPath();
+    ctx.strokeStyle = COLORS[t.i]; ctx.lineJoin = 'round';
+    for (const [k, dash, lw, a] of [[2, [5, 5], 1.6, 0.7], [1, [], 2.4, 1]]) {
+      ctx.setLineDash(dash); ctx.lineWidth = lw; ctx.globalAlpha = a; ctx.beginPath();
       t.hist.forEach((r, j) => (j ? ctx.lineTo(X(r[0]), Y(r[k])) : ctx.moveTo(X(r[0]), Y(r[k]))));
       ctx.stroke();
     }
     ctx.setLineDash([]); ctx.globalAlpha = 1;
+    labels.push({ y: Y(t.best), col: COLORS[t.i], text: `${mName(t.method).replace('ES-HyperNEAT', 'ES-HN')} ${short(t.best)}` });
   }
+  endLabels(ctx, labels, box);
 }
 function drawChart() {
-  const { ctx, w, h } = fit($('chartCv'), 4.2), H = S.hist, pl = 44, pr = 10, pt = 10, pb = 20;
+  const cv = $('chartCv'), w0 = cv.clientWidth || 300, hh = Math.max(200, Math.min(320, w0 / 2.4)), { ctx, w, h } = fit(cv, w0 / hh), H = S.hist;
   ctx.fillStyle = BG; ctx.fillRect(0, 0, w, h);
-  ctx.font = '11px "IBM Plex Mono",monospace'; ctx.fillStyle = '#8ea3d6';
-  if (S.all) return drawAllChart(ctx, w, h, pl, pr, pt, pb);
-  if (H.length < 2) { ctx.textAlign = 'center'; ctx.fillText('The curve starts after two generations.', w / 2, h / 2); ctx.textAlign = 'left'; return; }
-  let lo = Math.min(0, ...H.map(r => r[1])), hi = Math.max(...H.map(r => r[0])); if (hi - lo < 1e-9) hi = lo + 1;
-  const X = i => pl + i / (H.length - 1) * (w - pl - pr), Y = v => pt + (1 - (v - lo) / (hi - lo)) * (h - pt - pb);
-  ctx.strokeStyle = '#1d2a5e'; ctx.lineWidth = 1; ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
-  for (let k = 0; k <= 3; k++) { const v = lo + (hi - lo) * k / 3, y = Y(v); ctx.beginPath(); ctx.moveTo(pl, y); ctx.lineTo(w - pr, y); ctx.stroke(); ctx.fillText(v.toFixed(0), pl - 6, y); }
-  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillText('gen ' + H.length, w - pr - 50, h - 5);
-  for (const [k, col] of [[1, '#ffcf70'], [0, '#6fc3ff']]) {
-    ctx.strokeStyle = col; ctx.lineWidth = 1.8; ctx.beginPath();
-    H.forEach((r, i) => i ? ctx.lineTo(X(i), Y(r[k])) : ctx.moveTo(X(i), Y(r[k]))); ctx.stroke();
+  if (S.all) return drawAllChart(ctx, w, h);
+  if (H.length < 2) { ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#8ea3d6'; ctx.font = '13px "IBM Plex Sans",sans-serif'; ctx.fillText('The curve starts after two generations.', w / 2, h / 2); return; }
+  const box = { l: 46, r: w - 78, t: 14, b: h - 40 }, n = H.length - 1;
+  const lo0 = Math.min(0, ...H.map(r => r[1])), hi0 = Math.max(...H.map(r => r[0])), step = niceStep(hi0 - lo0 || 1, 4);
+  const lo = Math.floor(lo0 / step) * step, hi = Math.max(lo + step, Math.ceil(hi0 / step) * step);
+  axes(ctx, box, lo, hi, n, S.method === 'ppo' ? 'update' : 'generation');
+  const X = i => box.l + i / n * (box.r - box.l), Y = v => box.b - (v - lo) / (hi - lo) * (box.b - box.t);
+  const g = ctx.createLinearGradient(0, box.t, 0, box.b); // soft fill under the best line
+  g.addColorStop(0, 'rgba(111,195,255,.18)'); g.addColorStop(1, 'rgba(111,195,255,0)');
+  ctx.beginPath(); H.forEach((r, i) => (i ? ctx.lineTo(X(i), Y(r[0])) : ctx.moveTo(X(i), Y(r[0])))); ctx.lineTo(X(n), box.b); ctx.lineTo(X(0), box.b); ctx.closePath();
+  ctx.fillStyle = g; ctx.fill();
+  ctx.lineJoin = 'round';
+  for (const [k, col, lw] of [[1, '#ffcf70', 2.2], [0, '#6fc3ff', 2.4]]) {
+    ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath();
+    H.forEach((r, i) => (i ? ctx.lineTo(X(i), Y(r[k])) : ctx.moveTo(X(i), Y(r[k])))); ctx.stroke();
   }
+  const last = H.at(-1);
+  endLabels(ctx, [{ y: Y(last[0]), col: '#6fc3ff', text: 'best ' + short(last[0]) }, { y: Y(last[1]), col: '#ffcf70', text: 'avg ' + short(last[1]) }], box);
 }
 
 addEventListener('resize', drawChart);
 if (!resumeCache()) reset();
-listSaves(); listGitHub(); drawChart(); requestAnimationFrame(frame);
-showToken(); ghRefresh();
+listSaves(); drawChart(); requestAnimationFrame(frame);
 </script>
 </body>
 </html>

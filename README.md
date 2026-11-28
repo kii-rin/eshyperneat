@@ -35,23 +35,6 @@ Watch the champion play and its brain fire in real time. Plain JavaScript, no bu
 GitHub Actions publishes the site to GitHub Pages on every push to `main`
 (set Settings → Pages → Source to "GitHub Actions" once).
 
-## Train on GitHub (no battery needed)
-
-On the page, **Train on GitHub** (next to Save) starts training the selected game and method on GitHub, continuing
-the latest GitHub save of that game and method; it becomes **Pause GitHub** while running (pausing saves first).
-It needs a fine-grained GitHub token, pasted once per device (Actions: Read and write, this repo only), stored only
-in that browser. Without a token you can do the same from the Actions tab:
-
-Actions tab -> **Train** -> Run workflow: pick a game, a method (or `all`) and minutes per round (up to 340).
-With **keep running** (on by default) each round starts the next one from where it stopped, until you press
-**Cancel** on the run; cancelling saves first. While it trains, progress and the current best brains are pushed to
-the `live` branch every 5 minutes. On the page, **On GitHub** shows whether it is training, each method's live
-progress (**Watch** plays GitHub's current best brains here; nothing trains on the phone), and finished rounds
-(**Load** to continue in the browser, **Keep** to copy to your device). Each round's save replaces the one it
-continued from, so `saves/` holds the latest of each run. To continue an old save, put its file name in `resume`.
-
-    node train.mjs --game car-racing --method snap --minutes 20     # the same thing on any computer with Node
-
 Run it locally with any static server:
 
     python -m http.server 8000      # open http://localhost:8000
@@ -63,9 +46,6 @@ Run it locally with any static server:
 - `snap2.js`: SNAP2, built on SNAP.
 - `cmaes.js`: CMA-ES (Hansen's standard settings, Jacobi eigen-decomposition).
 - `ppo.js`: PPO (actor-critic network, GAE, clipped objective, Adam).
-- `train.mjs`: headless training for GitHub Actions (`.github/workflows/train.yml`) or any computer with Node.
-- `session.mjs`: one training run in Node, used by train.mjs.
-- `tools/push-live.sh`: pushes live snapshots to the `live` branch during GitHub training.
 - `worker.js`: runs training in a Web Worker so the page stays smooth. Levels (pipe layouts) change every `newLevelsEvery` generations.
 - `index.html`: the page: champion replay, live brain, stats, fitness curve.
 - `envs/`: one file per game. `envs/index.js` lists them.
