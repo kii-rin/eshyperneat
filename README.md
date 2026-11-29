@@ -1,16 +1,27 @@
 # ES-HyperNEAT lite
 
-Evolves neural-network brains right in the browser. Pick the method per run:
-
-![The app: a SNAP2 walker after 3 minutes of training, with its brain](docs/app.png)
+Evolves neural-network brains right in the browser. Pick the method per run. Under each one is the best brain it
+grew on Lunar Lander in 2½ minutes, as the page draws it (blue links push up, pink push down, brighter = stronger):
 
 - **NEAT** (default): the genome is the brain. Best for small control tasks like Flappy Bird.
+
+  <img src="docs/brain-neat.png" width="440" alt="NEAT brain on Lunar Lander">
+
 - **ES-HyperNEAT**: NEAT evolves a pattern (a CPPN), and a quadtree search over it decides where neurons go
   and how they link. Best when there are many inputs laid out in space (sensor arcs, grids, symmetric bodies).
+
+  <img src="docs/brain-es.png" width="440" alt="ES-HyperNEAT brain on Lunar Lander">
+
 - **PPO**: reinforcement learning. One actor-critic network (2 hidden layers) learns by trial and error, with
   hand-written backprop and Adam. Its log follows Stable-Baselines3.
+
+  <img src="docs/brain-ppo.png" width="440" alt="PPO brain on Lunar Lander">
+
 - **CMA-ES**: evolves the weights of a fixed network (4-8-8-1), learning which weights to change together.
   Strong on small networks; its log follows pycma.
+
+  <img src="docs/brain-cma.png" width="440" alt="CMA-ES brain on Lunar Lander">
+
 - **SNAP** (ours): Self-tuning NEAT with Adaptive Pruning. Networks start as reflexes and grow or shrink, with no
   crossover. Each brain carries its own mutation step size; children of top brains change little, weak or stuck
   lineages explore more; a safe-mutation check shrinks any change that would make a child act too differently from
@@ -18,13 +29,22 @@ Evolves neural-network brains right in the browser. Pick the method per run:
   in two halves with a mirror mutation (gene duplication); brains compete only with neighbours on a ring.
   On Flappy Bird (same 8,000 brain tests each) its average was ~420-490 vs ~270-325 for NEAT and ~400-435 for CMA-ES,
   with 2-4 link brains.
+
+  <img src="docs/brain-snap.png" width="440" alt="SNAP brain on Lunar Lander">
+
 - **ARS** (Augmented Random Search, Mania et al. 2018): tries 16 random directions for a linear brain, plays each
   forward and backward on the same level, and steps along the best 8. Inputs are normalised with running statistics.
   Very cheap per try, so it plays millions of frames in a minute. Fair test (90 s, 10 unseen levels, 2 runs):
   Flappy 515, Lunar Lander 228 (best with NEAT), Walker 159 (278/40, unstable), Car Racing 787.
+
+  <img src="docs/brain-ars.png" width="440" alt="ARS brain on Lunar Lander">
+
 - **SAC** (Soft Actor-Critic, Haarnoja et al. 2018): learns from a replay memory with two critics and automatic
   randomness. It learns the most per frame played, but each learning step is expensive in a browser, so in the 90 s
   test it is the weakest: Flappy 301, Lunar Lander 79, Walker -80, Car Racing 454. Give it much longer.
+
+  <img src="docs/brain-sac.png" width="440" alt="SAC brain on Lunar Lander">
+
 - **SNAP2** (ours + learning): SNAP evolution and a PPO learner share the time. Whichever is ahead on fresh unseen
   levels gets more of the time; when the learner is competitive its network is planted into the population as a SNAP
   brain (when it leads, into the weakest quarter of the population), so the average catches up and evolution can keep growing, pruning and mirroring it. The champion only changes when a newcomer beats it on
@@ -42,6 +62,9 @@ Evolves neural-network brains right in the browser. Pick the method per run:
 
   SNAP2 wins Walker by far and Lunar Lander narrowly. On Car Racing most runs reach ~860-870 like PPO, but about one
   run in four ends near ~750, which pulls its average below PPO and SNAP.
+
+  <img src="docs/brain-snap2.png" width="440" alt="SNAP2 brain on Lunar Lander">
+
 - **All (compare)**: trains every method at once, each in its own thread, and plots their best score
   against training time. Each method's current best flies the same level in its own colour.
 
@@ -115,17 +138,3 @@ export default {
   Game,                       // class: constructor(seed), reset() -> inputs, step(outputs) -> { obs, reward, done },
 };                            //        .score, .t (steps so far), draw(ctx)
 ```
-
-## What the brains look like
-
-The brain panel shows the current best brain live: inputs on the left, outputs on the right, hidden neurons in
-between. Dot glow is how active a neuron is right now; blue links push up, pink links push down, and brighter means
-stronger. Every brain below was trained in the page for 2-3 minutes.
-
-| Walker, SNAP2 (two halves, 32 hidden) | Lunar Lander, NEAT (8 hidden) | Pixel Dodge, ARS (256 pixel inputs) |
-|---|---|---|
-| ![Walker brain](docs/brain-walker-snap2.png) | ![Lunar Lander brain](docs/brain-lunar-neat.png) | ![Pixel Dodge brain](docs/brain-pixel-ars.png) |
-
-SNAP and SNAP2 split the brain into two halves (dashed line), like the two sides of a real brain. On pixel games the
-inputs are drawn as the picture the brain is looking at, with only its 60 strongest pixel links.
-
