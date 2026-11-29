@@ -2,6 +2,8 @@
 
 Evolves neural-network brains right in the browser. Pick the method per run:
 
+![The app: a SNAP2 walker after 3 minutes of training, with its brain](docs/app.png)
+
 - **NEAT** (default): the genome is the brain. Best for small control tasks like Flappy Bird.
 - **ES-HyperNEAT**: NEAT evolves a pattern (a CPPN), and a quadtree search over it decides where neurons go
   and how they link. Best when there are many inputs laid out in space (sensor arcs, grids, symmetric bodies).
@@ -113,3 +115,17 @@ export default {
   Game,                       // class: constructor(seed), reset() -> inputs, step(outputs) -> { obs, reward, done },
 };                            //        .score, .t (steps so far), draw(ctx)
 ```
+
+## What the brains look like
+
+The brain panel shows the current best brain live: inputs on the left, outputs on the right, hidden neurons in
+between. Dot glow is how active a neuron is right now; blue links push up, pink links push down, and brighter means
+stronger. Every brain below was trained in the page for 2-3 minutes.
+
+| Walker, SNAP2 (two halves, 32 hidden) | Lunar Lander, NEAT (8 hidden) | Pixel Dodge, ARS (256 pixel inputs) |
+|---|---|---|
+| ![Walker brain](docs/brain-walker-snap2.png) | ![Lunar Lander brain](docs/brain-lunar-neat.png) | ![Pixel Dodge brain](docs/brain-pixel-ars.png) |
+
+SNAP and SNAP2 split the brain into two halves (dashed line), like the two sides of a real brain. On pixel games the
+inputs are drawn as the picture the brain is looking at, with only its 60 strongest pixel links.
+
