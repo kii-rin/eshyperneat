@@ -82,6 +82,12 @@ Run it locally with any static server:
   grip is limited, so hairpins need braking. 100 points per lap. Made to test SNAP: the sensors mirror left and right.
   In tests (8,000 brain tests or ~150 s): CMA-ES ~660-700 average, PPO ~725, NEAT ~610-640, SNAP ~515-710 with
   23-26 link brains, SNAP2 ~445-625, ES-HyperNEAT ~35-60.
+- **Drone Gates**: fly a two-rotor drone (side view) through 30 gates. Rotors only push along the drone's up, so
+  moving sideways means tilting and losing lift. Gates get narrower and further apart in height; from gate 11 they
+  slide up and down; wind grows along the course, with gust zones that hit hard. 12 inputs (speed, tilt, spin, height,
+  next gap's distance/height/size/motion, the gap after it, wind), 2 outputs (left and right rotor). +1 per unit flown,
+  +20 per gate, +100 for finishing; crashes -50 (best possible ~900). Fair test (90 s, 10 unseen courses, 2 runs):
+  ARS 842, CMA-ES 766, NEAT 613, SNAP2 527, SNAP 480, PPO 307, SAC 25, ES-HyperNEAT -21.
 
 ## Add a game
 
