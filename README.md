@@ -16,6 +16,13 @@ Evolves neural-network brains right in the browser. Pick the method per run:
   in two halves with a mirror mutation (gene duplication); brains compete only with neighbours on a ring.
   On Flappy Bird (same 8,000 brain tests each) its average was ~420-490 vs ~270-325 for NEAT and ~400-435 for CMA-ES,
   with 2-4 link brains.
+- **ARS** (Augmented Random Search, Mania et al. 2018): tries 16 random directions for a linear brain, plays each
+  forward and backward on the same level, and steps along the best 8. Inputs are normalised with running statistics.
+  Very cheap per try, so it plays millions of frames in a minute. Fair test (90 s, 10 unseen levels, 2 runs):
+  Flappy 515, Lunar Lander 228 (best with NEAT), Walker 159 (278/40, unstable), Car Racing 787.
+- **SAC** (Soft Actor-Critic, Haarnoja et al. 2018): learns from a replay memory with two critics and automatic
+  randomness. It learns the most per frame played, but each learning step is expensive in a browser, so in the 90 s
+  test it is the weakest: Flappy 301, Lunar Lander 79, Walker -80, Car Racing 454. Give it much longer.
 - **SNAP2** (ours + learning): SNAP evolution and a PPO learner share the time. Whichever is ahead on fresh unseen
   levels gets more of the time; when the learner is competitive its network is planted into the population as a SNAP
   brain (when it leads, into the weakest quarter of the population), so the average catches up and evolution can keep growing, pruning and mirroring it. The champion only changes when a newcomer beats it on

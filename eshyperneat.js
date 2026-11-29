@@ -27,6 +27,12 @@ export const METHODS = {
     momentum: 0.5, race: 0.2, share0: 0.6, valLevels: 10, plantShare: 0.25 },
   // CMA-ES (cmaes.js): evolves the weights of a fixed net. pop 0 = the standard size for the net (4 + 3 ln n).
   cma: { name: 'CMA-ES', hidden: 8, pop: 0, sigma0: 0.2, episodes: 3, newLevelsEvery: 10 },
+  // ARS (ars.js): dirs = random directions tried per update, top = how many of the best are used, lr = step size,
+  // noise = how far each direction is tried, hidden = 0 for the paper's linear brain.
+  ars: { name: 'ARS', dirs: 16, top: 8, lr: 0.02, noise: 0.03, hidden: 0 },
+  // SAC (sac.js): memory = frames remembered, startSteps = random frames first, steps = frames per report,
+  // updateEvery = frames between learning steps (8: learning is the slow part in a browser), tau = how fast the target critics follow, alpha0 = starting randomness.
+  sac: { name: 'SAC', hidden: 32, lr: 0.003, batch: 32, gamma: 0.99, tau: 0.005, alpha0: 0.2, memory: 100000, startSteps: 1000, steps: 500, updateEvery: 8 },
   ppo: { name: 'PPO', hidden: 16, lr: 0.001, steps: 2048, epochs: 10, batch: 64, gamma: 0.99, lambda: 0.95, clip: 0.2, entCoef: 0, logStd0: 0 },
 };
 export const settingsFor = method => ({ ...(method === 'neat' || method === 'es' ? COMMON : {}), ...METHODS[method], method });

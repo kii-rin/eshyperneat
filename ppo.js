@@ -47,6 +47,7 @@ export class MLP { // also used by SNAP2
       }
       d = dIn;
     }
+    return d; // gradient with respect to the input (SAC needs it for the action)
   }
 }
 

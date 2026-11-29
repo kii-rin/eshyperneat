@@ -4,8 +4,10 @@ import { PPO } from './ppo.js';
 import { CMAES } from './cmaes.js';
 import { SNAP } from './snap.js';
 import { SNAP2 } from './snap2.js';
+import { ARS } from './ars.js';
+import { SAC } from './sac.js';
 
-const SOLO = { ppo: PPO, cma: CMAES, snap: SNAP, snap2: SNAP2 }; // trainers with their own next() step
+const SOLO = { ppo: PPO, cma: CMAES, snap: SNAP, snap2: SNAP2, ars: ARS, sac: SAC }; // trainers with their own next() step
 import envs from './envs/index.js';
 
 let neat = null, env = null, P = null, running = false, busy = false;
@@ -63,7 +65,7 @@ async function loop() {
   busy = true;
   while (running) {
     const t0 = performance.now(), n = neat, progress = async f => { postMessage({ type: 'progress', f }); await tick(); };
-    if (n instanceof PPO || n instanceof CMAES || n instanceof SNAP) { // one update / generation per report
+    if (Object.values(SOLO).some(C => n instanceof C)) { // one update / generation per report
       const res = await n.next(progress, playEpisode);
       if (n === neat) postMessage({ type: 'gen', ...res, time: (performance.now() - t0) / 1000 });
     } else {
