@@ -121,6 +121,18 @@ Run it locally with any static server:
   diagonal form (sep-CMA-ES) for brains this big. Fair test (5 minutes, 10 unseen levels, 2 runs):
   SNAP2 46.6, ARS 37.2, SAC 21.9, PPO 12.3 (peaked at 113 but did not hold it), CMA-ES 9.7, NEAT 5.2, SNAP 0,
   ES-HyperNEAT -1.3.
+- **Bird (3D)**: a pigeon-sized bird (0.35 kg, 75 cm wingspan) flies from food to food in 3D. Real-ish flight
+  physics: a rigid body with gravity, drag and gusty 3D wind; each wing is three pieces and the tail one, and every
+  piece gets lift and drag from the air it actually feels (the bird's speed and spin, the wing's own flapping, the
+  wind), with stall past ~17 degrees and cambered wings. Nothing is scripted: the brain moves 7 joints (flap, twist and
+  sweep of each wing, tail pitch) at muscle-like speed limits, and must discover flapping, staying level and turning
+  by rolling. 23 inputs: what it feels in its own frame (velocity, spin, which way is up), height, direction and
+  distance to the food, its joint angles, and a 6 Hz beat (like a spinal rhythm generator). +0.05 per frame in the
+  air, +1 per metre closer, +20 per food (12 per course), small cost for flapping, -10 for hitting the ground.
+  Drawn in simple 3D with a chase camera and a map. Hard and slow to learn; test (5 minutes, 10 unseen courses,
+  1 run each): ARS 56, SNAP2 51, PPO 43 (peaked at 63), NEAT 36, SNAP 29, CMA-ES 25, SAC 24, ES-HyperNEAT 0.
+  Most methods first learn to glide to the first food; flapping on to the next ones takes longer
+  (ARS reached 4 foods after 2.5 minutes in the page).
 
 ## Add a game
 
