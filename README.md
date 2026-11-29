@@ -88,6 +88,14 @@ Run it locally with any static server:
   next gap's distance/height/size/motion, the gap after it, wind), 2 outputs (left and right rotor). +1 per unit flown,
   +20 per gate, +100 for finishing; crashes -50 (best possible ~900). Fair test (90 s, 10 unseen courses, 2 runs):
   ARS 842, CMA-ES 766, NEAT 613, SNAP2 527, SNAP 480, PPO 307, SAC 25, ES-HyperNEAT -21.
+- **Pixel Dodge**: no sensors, only pixels. The brain sees a 16 x 16 camera picture (256 inputs) riding on a ship
+  that dodges falling rocks and catches coins (rock/wall 1, coin -1, ship 0.5, empty 0). 1 output (left/stay/right).
+  +0.05 per frame alive, +5 per coin, -10 on a hit; rocks speed up and get wider. The camera is centred on the ship:
+  with a fixed full-screen view no method learned anything in 5 minutes, because the same rock means left or right
+  depending on where the ship is. The brain panel draws the 256 inputs as a live picture. CMA-ES switches to its
+  diagonal form (sep-CMA-ES) for brains this big. Fair test (5 minutes, 10 unseen levels, 2 runs):
+  SNAP2 46.6, ARS 37.2, SAC 21.9, PPO 12.3 (peaked at 113 but did not hold it), CMA-ES 9.7, NEAT 5.2, SNAP 0,
+  ES-HyperNEAT -1.3.
 
 ## Add a game
 

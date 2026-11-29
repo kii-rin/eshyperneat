@@ -36,12 +36,19 @@ export class CMAES {
     const me = this.mueff = 1 / w.reduce((a, b) => a + b * b, 0);
     this.cc = (4 + me / n) / (n + 4 + 2 * me / n); this.cs = (me + 2) / (n + me + 5);
     this.c1 = 2 / ((n + 1.3) ** 2 + me); this.cmu = Math.min(1 - this.c1, 2 * (me - 2 + 1 / me) / ((n + 2) ** 2 + me));
+    // big brains (e.g. pixel inputs): a full n x n covariance is too slow and too big, so learn only its diagonal
+    // (sep-CMA-ES, Ros & Hansen 2008), which can then learn (n + 2) / 3 times faster
+    this.sep = n > 400;
+    if (this.sep) { const f = (n + 2) / 3; this.c1 *= f; this.cmu = Math.min(1 - this.c1, this.cmu * f); }
     this.damps = 1 + 2 * Math.max(0, Math.sqrt((me - 1) / (n + 1)) - 1) + this.cs;
     this.chiN = Math.sqrt(n) * (1 - 1 / (4 * n) + 1 / (21 * n * n));
     this.m = new Float64Array(n); this.sigma = P.sigma0;
     this.pc = new Float64Array(n); this.ps = new Float64Array(n);
-    this.C = Array.from({ length: n }, (_, i) => { const r = new Float64Array(n); r[i] = 1; return r; });
-    this.B = this.C.map(r => Float64Array.from(r)); this.D = new Float64Array(n).fill(1);
+    if (this.sep) { this.c = new Float64Array(n).fill(1); this.D = new Float64Array(n).fill(1); } // c: the diagonal; D = sqrt(c)
+    else {
+      this.C = Array.from({ length: n }, (_, i) => { const r = new Float64Array(n); r[i] = 1; return r; });
+      this.B = this.C.map(r => Float64Array.from(r)); this.D = new Float64Array(n).fill(1);
+    }
     this.gen = 0; this.fevals = 0; this.eigenGen = 0;
   }
   net(x) { return mlpNet(this.sizes, x); }
@@ -52,7 +59,8 @@ export class CMAES {
     const seeds = Array.from({ length: P.episodes }, (_, k) => base * 1000 + k + 1), rows = [];
     for (let k = 0; k < this.lam; k++) {
       const z = Float64Array.from({ length: n }, gauss), y = new Float64Array(n), x = new Float64Array(n);
-      for (let i = 0; i < n; i++) { let s = 0; for (let j = 0; j < n; j++) s += this.B[i][j] * this.D[j] * z[j]; y[i] = s; x[i] = this.m[i] + this.sigma * s; }
+      if (this.sep) for (let i = 0; i < n; i++) { y[i] = this.D[i] * z[i]; x[i] = this.m[i] + this.sigma * y[i]; }
+      else for (let i = 0; i < n; i++) { let s = 0; for (let j = 0; j < n; j++) s += this.B[i][j] * this.D[j] * z[j]; y[i] = s; x[i] = this.m[i] + this.sigma * s; }
       const net = this.net(x);
       let fit = 0, score = 0;
       for (const s of seeds) { const g = new env.Game(s); fit += playEpisode(g, net, env.maxSteps); score = Math.max(score, g.score); }
@@ -67,8 +75,11 @@ export class CMAES {
     for (let i = 0; i < n; i++) this.m[i] += this.sigma * yw[i];
     // evolution paths
     const { cs, cc, c1, cmu, mueff } = this, invSq = new Float64Array(n), t = new Float64Array(n); // C^-1/2 * yw = B D^-1 B' yw
-    for (let j = 0; j < n; j++) { let s = 0; for (let i = 0; i < n; i++) s += this.B[i][j] * yw[i]; t[j] = s / this.D[j]; }
-    for (let i = 0; i < n; i++) { let s = 0; for (let j = 0; j < n; j++) s += this.B[i][j] * t[j]; invSq[i] = s; }
+    if (this.sep) for (let i = 0; i < n; i++) invSq[i] = yw[i] / this.D[i];
+    else {
+      for (let j = 0; j < n; j++) { let s = 0; for (let i = 0; i < n; i++) s += this.B[i][j] * yw[i]; t[j] = s / this.D[j]; }
+      for (let i = 0; i < n; i++) { let s = 0; for (let j = 0; j < n; j++) s += this.B[i][j] * t[j]; invSq[i] = s; }
+    }
     const a = Math.sqrt(cs * (2 - cs) * mueff);
     let psn = 0;
     for (let i = 0; i < n; i++) { this.ps[i] = (1 - cs) * this.ps[i] + a * invSq[i]; psn += this.ps[i] ** 2; }
@@ -78,7 +89,12 @@ export class CMAES {
     for (let i = 0; i < n; i++) this.pc[i] = (1 - cc) * this.pc[i] + b * yw[i];
     // covariance: rank-one (pc) + rank-mu (best steps)
     const keep = 1 - c1 - cmu + (1 - hsig) * c1 * cc * (2 - cc);
-    for (let i = 0; i < n; i++) for (let j = 0; j <= i; j++) {
+    if (this.sep) for (let i = 0; i < n; i++) {
+      let r = 0;
+      for (let k = 0; k < this.mu; k++) r += this.w[k] * rows[k].y[i] ** 2;
+      this.c[i] = keep * this.c[i] + c1 * this.pc[i] ** 2 + cmu * r; this.D[i] = Math.sqrt(this.c[i]);
+    }
+    else for (let i = 0; i < n; i++) for (let j = 0; j <= i; j++) {
       let r = 0;
       for (let k = 0; k < this.mu; k++) r += this.w[k] * rows[k].y[i] * rows[k].y[j];
       const v = keep * this.C[i][j] + c1 * this.pc[i] * this.pc[j] + cmu * r;
@@ -86,14 +102,14 @@ export class CMAES {
     }
     this.sigma *= Math.exp(Math.min(1, (cs / this.damps) * (psn / this.chiN - 1)));
     this.gen++;
-    if (this.gen - this.eigenGen > this.lam / (c1 + cmu) / n / 10) { // refresh B and D now and then (it is the slow part)
+    if (!this.sep && this.gen - this.eigenGen > this.lam / (c1 + cmu) / n / 10) { // refresh B and D now and then (it is the slow part)
       const e = eigen(this.C, n);
       this.B = e.B; this.D = e.d.map(Math.sqrt); this.eigenGen = this.gen;
     }
     const fits = rows.map(r => r.fit), mean = fits.reduce((s, f) => s + f, 0) / fits.length;
     const dmax = Math.max(...this.D), dmin = Math.min(...this.D);
     let sdMin = Infinity, sdMax = 0;
-    for (let i = 0; i < n; i++) { const sd = this.sigma * Math.sqrt(this.C[i][i]); sdMin = Math.min(sdMin, sd); sdMax = Math.max(sdMax, sd); }
+    for (let i = 0; i < n; i++) { const sd = this.sigma * Math.sqrt(this.sep ? this.c[i] : this.C[i][i]); sdMin = Math.min(sdMin, sd); sdMax = Math.max(sdMax, sd); }
     return { gen: this.gen - 1, pop: this.lam, best: fits[0], mean, sd: Math.sqrt(fits.reduce((s, f) => s + (f - mean) ** 2, 0) / fits.length),
       score: Math.max(...rows.map(r => r.score)), species: [], extinct: 0,
       top: rows.slice(0, 4).map(r => ({ net: r.net.data(), fit: r.fit })),
@@ -102,13 +118,14 @@ export class CMAES {
 
   toJSON() {
     const a = x => Array.from(x);
-    return { m: a(this.m), sigma: this.sigma, pc: a(this.pc), ps: a(this.ps), C: this.C.map(a), gen: this.gen, fevals: this.fevals };
+    return { m: a(this.m), sigma: this.sigma, pc: a(this.pc), ps: a(this.ps), ...(this.sep ? { c: a(this.c) } : { C: this.C.map(a) }), gen: this.gen, fevals: this.fevals };
   }
   static fromJSON(d, P, env) {
     const t = new CMAES(P, env);
-    t.m.set(d.m); t.pc.set(d.pc); t.ps.set(d.ps); d.C.forEach((r, i) => t.C[i].set(r));
+    t.m.set(d.m); t.pc.set(d.pc); t.ps.set(d.ps);
     Object.assign(t, { sigma: d.sigma, gen: d.gen, fevals: d.fevals });
-    const e = eigen(t.C, t.n); t.B = e.B; t.D = e.d.map(Math.sqrt); t.eigenGen = t.gen;
+    if (t.sep) { t.c.set(d.c); t.D = t.c.map(Math.sqrt); }
+    else { d.C.forEach((r, i) => t.C[i].set(r)); const e = eigen(t.C, t.n); t.B = e.B; t.D = e.d.map(Math.sqrt); t.eigenGen = t.gen; }
     return t;
   }
 }

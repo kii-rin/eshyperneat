@@ -13,6 +13,7 @@ import lunarLander from './lunar-lander.js';
 import walker from './walker.js';
 import carRacing from './car-racing.js';
 import droneGates from './drone-gates.js';
+import pixelDodge from './pixel-dodge.js';
 
 export default {
   'flappy-bird': flappyBird,
@@ -20,4 +21,5 @@ export default {
   'walker': walker,
   'car-racing': carRacing,
   'drone-gates': droneGates,
+  'pixel-dodge': pixelDodge,
 };

@@ -632,10 +632,10 @@ function frame() {
 }
 
 /* ---------------- brain view (glowing neurons, strongest links light up) ---------------- */
-const brain = { net: null, pts: null, layer: document.createElement('canvas'), size: '', val: [], live: [], inL: [], outL: [] };
+const brain = { net: null, pts: null, layer: document.createElement('canvas'), size: '', val: [], live: [], inL: [], outL: [], grid: null };
 function setBrain(net, env) {
   brain.net = net; brain.size = '';
-  brain.inL = [...env.inputs, 'bias']; brain.outL = env.outputs;
+  brain.inL = [...env.inputs, 'bias']; brain.outL = env.outputs; brain.grid = env.grid || null; // pixel games: inputs drawn as a picture
   brain.live = net.edges.slice().sort((a, b) => Math.abs(b[2]) - Math.abs(a[2])).slice(0, 90); // only the strongest links light up
 }
 function brainPts(net, w, h, mx, my) {
@@ -643,7 +643,11 @@ function brainPts(net, w, h, mx, my) {
   const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s) - 0.5; };
   for (let i = 0; i < net.n; i++) {
     const [x, y] = net.pos[i]; let px, py;
-    if (i < ni) { py = cy + x * Ry * 0.86; px = cx - Rx * Math.sqrt(1 - 0.45 * x * x); }
+    if (brain.grid && i < ni) { // pixel inputs: a little screen on the left, bias just below it
+      const [gw, gh] = brain.grid, side = Math.min(w * 0.3, h * 0.78), c = side / gw, x0 = 10, y0 = (h - side * gh / gw) / 2;
+      if (i < net.nIn) { px = x0 + (i % gw + 0.5) * c; py = y0 + (Math.floor(i / gw) + 0.5) * c; } else { px = x0 + side / 2; py = y0 + side * gh / gw + 14; }
+    }
+    else if (i < ni) { py = cy + x * Ry * 0.86; px = cx - Rx * Math.sqrt(1 - 0.45 * x * x); }
     else if (i >= net.n - net.nOut) { const v = x * Math.min(0.75, 0.25 * net.nOut); py = cy + v * Ry * 0.86; px = cx + Rx * Math.sqrt(1 - 0.45 * v * v); }
     else { const u = y * Math.sqrt(1 - x * x / 2), v = x * Math.sqrt(1 - y * y / 2); px = cx + u * Rx * 0.74 + hash(x, y) * Rx * 0.07; py = cy + v * Ry * 0.95 + hash(y, x) * Ry * 0.07; }
     pts[i * 2] = px; pts[i * 2 + 1] = py;
@@ -652,7 +656,7 @@ function brainPts(net, w, h, mx, my) {
 }
 function layoutBrain(w, h, d) {
   const longest = Math.max(4, ...[...brain.inL, ...brain.outL].map(l => (l || '').length)); // room for the labels
-  const net = brain.net, ni = net.nIn + 1, pts = brainPts(net, w, h, Math.min(w * 0.24, 20 + longest * 7.8), 16), L = brain.layer;
+  const net = brain.net, ni = net.nIn + 1, pts = brainPts(net, w, h, brain.grid ? Math.min(w * 0.3, h * 0.78) + 30 : Math.min(w * 0.24, 20 + longest * 7.8), 16), L = brain.layer;
   L.width = Math.round(w * d); L.height = Math.round(h * d);
   const c = L.getContext('2d'); c.setTransform(d, 0, 0, d, 0, 0); c.lineCap = 'round';
   if (net.halves) { // SNAP: the two halves, with a faint midline between them
@@ -661,13 +665,19 @@ function layoutBrain(w, h, d) {
     c.font = '10px "IBM Plex Mono",monospace'; c.fillStyle = 'rgba(142,163,214,.55)'; c.textAlign = 'center';
     c.fillText('half A', w / 2, 12); c.fillText('half B', w / 2, h - 6); c.textAlign = 'left';
   }
-  for (let i = net.edges.length - 1; i >= 0; i--) { // faint web of every link
-    const [a, b, wt] = net.edges[i], s = Math.min(1, Math.abs(wt) / W_SCALE);
+  let edges = net.edges;
+  if (brain.grid) { // hundreds of pixel links would be a blur: draw the 60 strongest of them, and every other link
+    const px = edges.filter(e => e[0] < net.nIn).sort((a, b) => Math.abs(b[2]) - Math.abs(a[2])).slice(0, 60);
+    edges = [...px, ...edges.filter(e => e[0] >= net.nIn)];
+  }
+  for (let i = edges.length - 1; i >= 0; i--) { // faint web of every link
+    const [a, b, wt] = edges[i], s = Math.min(1, Math.abs(wt) / W_SCALE);
     c.strokeStyle = wt > 0 ? `rgba(111,195,255,${0.05 + 0.25 * s})` : `rgba(255,122,162,${0.05 + 0.25 * s})`; c.lineWidth = 0.5 + s * 0.6;
     c.beginPath(); c.moveTo(pts[a * 2], pts[a * 2 + 1]); c.lineTo(pts[b * 2], pts[b * 2 + 1]); c.stroke();
   }
   c.font = '12.5px "IBM Plex Mono",monospace'; c.fillStyle = '#a9bce6'; c.textBaseline = 'middle';
-  c.textAlign = 'right'; for (let i = 0; i < ni; i++) c.fillText(brain.inL[i] || '', pts[i * 2] - 9, pts[i * 2 + 1]);
+  if (brain.grid) { const [gw] = brain.grid, side = Math.min(w * 0.3, h * 0.78); c.font = '11px "IBM Plex Sans",sans-serif'; c.textAlign = 'center'; c.fillText('pixels in', 10 + side / 2, (h - side * brain.grid[1] / gw) / 2 - 10); c.font = '12.5px "IBM Plex Mono",monospace'; }
+  else { c.textAlign = 'right'; for (let i = 0; i < ni; i++) c.fillText(brain.inL[i] || '', pts[i * 2] - 9, pts[i * 2 + 1]); }
   c.textAlign = 'left'; for (let o = 0; o < net.nOut; o++) { const i = net.n - net.nOut + o; c.fillText(brain.outL[o] || '', pts[i * 2] + 9, pts[i * 2 + 1]); }
   brain.pts = pts;
 }
@@ -685,7 +695,12 @@ function drawBrain() {
     ctx.strokeStyle = (wt > 0) === (va > 0) ? `rgba(170,225,255,${al * 0.75})` : `rgba(255,150,185,${al * 0.75})`;
     ctx.beginPath(); ctx.moveTo(pts[a * 2], pts[a * 2 + 1]); ctx.lineTo(pts[b * 2], pts[b * 2 + 1]); ctx.stroke();
   }
-  for (let i = 0; i < net.n; i++) {
+  if (brain.grid) { // the pixels the brain is looking at right now
+    const [gw, gh] = brain.grid, side = Math.min(w * 0.3, h * 0.78), cs = side / gw;
+    for (let i = 0; i < net.nIn; i++) { const g = Math.round(128 + 127 * Math.max(-1, Math.min(1, v[i] || 0))); ctx.fillStyle = `rgb(${g},${g},${g})`; ctx.fillRect(pts[i * 2] - cs / 2, pts[i * 2 + 1] - cs / 2, cs - 0.5, cs - 0.5); }
+    ctx.strokeStyle = '#3a4a8a'; ctx.lineWidth = 1; ctx.strokeRect(10 - 0.5, (h - side * gh / gw) / 2 - 0.5, side + 1, side * gh / gw + 1);
+  }
+  for (let i = brain.grid ? net.nIn : 0; i < net.n; i++) {
     const io = i < ni || i >= net.n - net.nOut, r = io ? 4.8 : 3, vi = v[i] || 0, a = Math.min(1, Math.abs(vi)), x = pts[i * 2], y = pts[i * 2 + 1], neg = vi < 0;
     ctx.fillStyle = neg ? `rgba(255,122,162,${0.05 + 0.3 * a})` : `rgba(111,195,255,${0.05 + 0.3 * a})`;
     ctx.beginPath(); ctx.arc(x, y, r * 2.7, 0, 6.2832); ctx.fill();
