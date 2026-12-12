@@ -1,5 +1,7 @@
 # ES-HyperNEAT lite
 
+**Live demo:** https://kii-rin.github.io/eshyperneat/
+
 Evolves neural-network brains right in the browser. Pick the method per run. Under each one is the best brain it
 grew on Lunar Lander in 2½ minutes, as the page draws it (blue links push up, pink push down, brighter = stronger):
 
